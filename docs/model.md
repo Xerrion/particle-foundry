@@ -2,7 +2,7 @@
 
 **Evidence boundary:** this overview combines retained documentation, the [static review of src(3).zip](validation/source-review-2026-09-21.md), and the [historical fire characterization](validation/fire-combustion.md). The [combustion article](combustion.md) separately identifies its 27 September 2026 working-tree source review. Historical results are not current verification. Current Rust/GPU slices have separate evidence. Expanded chemistry and nuclear capabilities remain planned.
 
-This is a reproducible coarse-grained sandbox, not a validated engineering simulator. [The handbook](README.md) is the starting point for project work. [The roadmap](roadmap.md) explains phase order. The full original model description is preserved in [the input archive](history/README.md).
+This is a reproducible coarse-grained sandbox, not a validated engineering simulator. [The handbook](README.md) is the starting point for project work. [The roadmap](roadmap.md) explains phase scope. The full original model description is preserved in [the input archive](history/README.md).
 
 ## Legacy scale and units
 
