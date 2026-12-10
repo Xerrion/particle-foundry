@@ -1,5 +1,21 @@
 # Documentation change log
 
+## 10 December 2026: let the manifests own work order and status
+
+Rewrote [the work reference](remaining-work.md) and [the roadmap](roadmap.md)
+so that the phase, engine and fire manifests alone record order, status,
+dependencies and evidence links. The Markdown keeps scope, contracts, acceptance
+rules and ownership. Removed dated delivery prose for XER-97 and repeated
+deferral notes. The XER-64 work split keeps only issue ownership; Linear owns
+issue status. Fire obligations now have one section in the work reference.
+Backlog IDs R9-R21 form one table that maps milestones and engineering items.
+
+The validator now requires the roadmap phase table to equal the manifest rows in
+manifest order. A new check requires the backlog table to cover every manifest
+milestone once with the matching engineering items. Removed a stale planning
+note from the fire manifest. This work changes no simulation behavior and no
+migration acceptance status.
+
 ## 24 October 2026: record the XER-97 browser batching comparison
 
 Added [fresh Windows/Chrome evidence](validation/p1-m3-e08.md#coarse-pressure-completion-batching-on-24-october-2026)

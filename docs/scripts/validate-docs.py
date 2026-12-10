@@ -159,6 +159,12 @@ def without_fences(text: str) -> str:
     return re.sub(r"(?ms)^(`{3,}|~{3,})[^\n]*\n.*?^\1\s*$", "", text)
 
 
+def expand_span(span: str, sequence: list[str]) -> list[str]:
+    """Expand an inclusive `first-last` span, or one ID, over an ordered ID sequence."""
+    first, _, last = span.partition("-")
+    return sequence[sequence.index(first) : sequence.index(last or first) + 1]
+
+
 def markdown_anchors(text: str) -> set[str]:
     seen: dict[str, int] = {}
     anchors: set[str] = set()
@@ -330,10 +336,12 @@ def main() -> int:
             )
         roadmap = (ROOT / "roadmap.md").read_text(encoding="utf-8")
         block = roadmap.split("<!-- BEGIN PHASE TABLE -->", 1)[1].split("<!-- END PHASE TABLE -->", 1)[0]
-        for p in phases:
-            expected = f"| {p['id']} | {p['title']} | {', '.join(p['milestones'])} | {p['gate']} |"
-            require(expected in block, f"Roadmap phase table out of sync for {p['id']}")
-        checked.append("P1-P9 dependency order and synchronized roadmap table")
+        expected_rows = [f"| {p['id']} | {p['title']} | {', '.join(p['milestones'])} | {p['gate']} |" for p in phases]
+        require(
+            re.findall(r"(?m)^\| P\d+ \|.*\|$", block) == expected_rows,
+            "Roadmap phase table differs from the phase manifest rows or order",
+        )
+        checked.append("P1-P9 dependency order and roadmap table identical to the phase manifest")
 
         source_review = json.loads((ROOT / "data/source-review-manifest.json").read_text(encoding="utf-8"))
         require(
@@ -501,6 +509,34 @@ def main() -> int:
         checked.append(
             "E00-E14 DAG, source traceability, Markdown work/acceptance synchronization and P1-P9 runtime ownership"
         )
+
+        backlog_text = (ROOT / "remaining-work.md").read_text(encoding="utf-8")
+        block = backlog_text.split("<!-- BEGIN BACKLOG IDS -->", 1)[1].split("<!-- END BACKLOG IDS -->", 1)[0]
+        backlog_rows = [
+            [cell.strip() for cell in line.strip().strip("|").split("|")]
+            for line in block.splitlines()
+            if re.match(r"\|\s*R\d+\s*\|", line)
+        ]
+        require(
+            [row[0] for row in backlog_rows] == [f"R{i}" for i in range(9, 22)],
+            "Backlog IDs must be R9-R21 in order",
+        )
+        item_ids = [i["id"] for i in items]
+        mapped_milestones: list[tuple[str, str]] = []
+        for backlog_id, phase_id, milestone_span, item_span in backlog_rows:
+            milestones = expand_span(milestone_span, next(p for p in phases if p["id"] == phase_id)["milestones"])
+            mapped_milestones += [(phase_id, m) for m in milestones]
+            expected_items = [i["id"] for i in items if i["phase"] == phase_id and i["milestone"] in milestones]
+            listed_items = [] if item_span == "None" else expand_span(item_span, item_ids)
+            require(
+                bool(milestones) and listed_items == expected_items,
+                f"Backlog ID {backlog_id} differs from manifest milestones or engineering items",
+            )
+        require(
+            mapped_milestones == [(p["id"], m) for p in phases for m in p["milestones"]],
+            "Backlog IDs must cover each manifest milestone once, in manifest order",
+        )
+        checked.append("R9-R21 backlog IDs cover every manifest milestone and its engineering items")
 
         # Fire evidence is immutable characterization, separate from future acceptance.
         fire_evidence = json.loads((ROOT / "data/fire-review-manifest.json").read_text(encoding="utf-8"))

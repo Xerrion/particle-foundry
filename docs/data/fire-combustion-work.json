@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-14",
+  "updatedAt": "2026-12-10",
   "kind": "planning-fire-work-not-implementation-evidence",
   "plan": "plans/fire-combustion/plan.md",
   "acceptance": "validation/fire-combustion.md",
@@ -511,5 +511,5 @@
       "evidence": []
     }
   ],
-  "scope": "Fire is a bounded P1 integration slice, not part of M3 and not a full FDS implementation. P4 extends it. All entries remain planned in this documentation revision."
+  "scope": "Fire is a bounded P1 integration slice, not part of M3 and not a full FDS implementation. P4 extends it."
 }
