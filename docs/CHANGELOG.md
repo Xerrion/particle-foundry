@@ -1,5 +1,21 @@
 # Documentation change log
 
+## 10 December 2026: add opt-in qualification instrumentation to the GPU preview
+
+The [GPU preview](../web/src/gpu-main.ts) now accepts `?qualify=1` with the
+optional `tag=1` and `log=1` switches. They load a separate
+[recorder](../web/src/qualify/log.ts) that logs publications, draws, paint
+inputs and controls in fixed-size typed columns, and installs
+`window.gpuQualification` for export and for separate tag and log switches.
+The optical frame tag is a Gray-coded draw number drawn in the scene draw.
+The default page loads no recorder and makes no tag or draw-stamp call.
+The [qualification protocol](validation/p1-m3-e08-qualification.md#instrumentation-switches)
+describes the records, the input numbering and the overflow rule. The
+[runbook](validation/gpu-benchmark-runbooks.md#gpu-preview-qualification-page)
+lists the steps. For [XER-98](https://linear.app/xerrion/issue/XER-98), no
+measured run exists yet. This change claims no real time, displayed FPS or
+input latency result.
+
 ## 10 December 2026: accept GPU preview paint while the scene runs
 
 The [GPU preview](../web/src/gpu-main.ts) now accepts Water and Air brush input

@@ -40,6 +40,25 @@ The dispatch trace counts encoded work. Its duration is excluded from
 `targetMet`. [`gpu-checkpoint.ts`](../../web/benchmarks/gpu-checkpoint.ts) owns
 the complete-field validation.
 
+## GPU preview qualification page
+
+The [qualification protocol](p1-m3-e08-qualification.md#instrumentation-switches)
+defines the URL switches and the log records.
+
+1. Run `mise run preview`. It builds the production application and the WASM
+   runtime and serves `web/dist/` on port 4173.
+2. Open `http://localhost:4173/gpu.html?qualify=1&log=1` in the headed test
+   Chrome. Add `&tag=1` for runs that need the optical tag.
+3. Reload the page before each series, so that the first HID click gets
+   `inputId` 1. Send no other pointer input after the reload.
+4. Between runs, switch the paired controls in the DevTools console with
+   `gpuQualification.setTag(true)` or `false`, and
+   `gpuQualification.setLogging(true)` or `false`. Close DevTools during
+   timed intervals.
+5. After each run, run `copy(JSON.stringify(gpuQualification.snapshot()))`
+   and save the clipboard as `browser-log.json` in the new run directory.
+   Reject the run if `overflowed` is true. Then run `gpuQualification.clear()`.
+
 ## Transport activity measurements
 
 `mise run bench:gpu-activity artifacts/validation/gpu-activity/<new-run>` builds

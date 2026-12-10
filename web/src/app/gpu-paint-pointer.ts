@@ -20,6 +20,8 @@ interface PaintPointerOptions {
     brush: PaintBrush,
     timeStamp: number,
   ): boolean;
+  /** Reports a primary pointerdown that started no stroke before `begin`. */
+  refused?(timeStamp: number, reason: "unavailable" | "outside"): void;
 }
 
 /** Connects accepted pointer samples without extending strokes across unavailable state. */
@@ -64,10 +66,16 @@ export function bindGpuPaintPointer(
   }
 
   canvas.addEventListener("pointerdown", (event) => {
-    if (stroke || event.button !== 0 || !event.isPrimary || !options.available())
+    if (stroke || event.button !== 0 || !event.isPrimary) return;
+    if (!options.available()) {
+      options.refused?.(event.timeStamp, "unavailable");
       return;
+    }
     const point = pointAt(event);
-    if (!point) return;
+    if (!point) {
+      options.refused?.(event.timeStamp, "outside");
+      return;
+    }
     event.preventDefault();
     const brush = options.begin(point, event.timeStamp);
     if (!brush) return;
