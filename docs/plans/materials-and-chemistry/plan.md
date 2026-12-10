@@ -1,10 +1,10 @@
 # Materials and chemistry implementation plan
 
-**Status:** deferred. **Roadmap:** P3-P5. Each phase requires separate user activation and its recorded dependencies; P1 completion does not start this plan. The existing sandbox's bounded identity, property, composition and reaction support remains required in P1. [Start here](../../README.md).
+**Roadmap:** P3-P5. The [phase manifest](../../data/development-phases.json) records the status of each phase. Each phase requires separate user activation and its recorded dependencies. P1 completion does not start this plan. The existing sandbox's bounded identity, property, composition and reaction support remains required in P1. [Start here](../../README.md).
 
 ## Goal and boundaries
 
-P1 is the sole active release goal. The [current-sandbox scope](../rust-wasm-migration/current-sandbox-scope.md) must pass its GPU coverage and promotion gates before expansion. In particular, the existing eight elemental models migrate in P1/M4-M6; C3 revalidates that completed work under an expanded data system. No requirement for existing behavior may be postponed to C0-C9.
+The [current-sandbox scope](../rust-wasm-migration/current-sandbox-scope.md) must pass its GPU coverage and promotion gates before expansion. In particular, the existing eight elemental models migrate in P1/M4-M6; C3 revalidates that completed work under an expanded data system. No requirement for existing behavior may be postponed to C0-C9.
 
 Deliver 40 core elemental-material identities, then 43 more to reach 83, with useful compounds and shared physical mechanisms. Keep all 118 element identities in the reference catalogue throughout. The later 20 nuclear-first and 15 exotic identities belong to the nuclear plan.
 

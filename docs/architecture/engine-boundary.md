@@ -1,6 +1,6 @@
 # Engine boundary, execution and state contracts
 
-**Status:** accepted implementation contract under [ADR-001](adr-001-rust-wasm-wgpu.md). E01 lifecycle initialization and E02 portable schemas/checkpoint packing exist. E03 adds a bounded experimental host session tested with mock owners. The E07 Rust/WGSL ABI sentinel and a small coupled fluid fixture run on native and browser GPU adapters. E08 now has an opt-in browser owner, direct rendering, bounded water/air paint, a stamped one-cell probe and explicit capture prototype. A local 60-tick sustained Chrome run and full repository CI pass; M3 is validated locally. [Project structure](../project-structure.md#implemented-bootstrap-and-contracts) links the implemented subset and its tests. This extends the [matter model](matter-model.md), not the numerical equations in the [GPU plan](../plans/fluid-gpu-redesign/plan.md).
+**Status:** accepted implementation contract under [ADR-001](adr-001-rust-wasm-wgpu.md). The [engineering manifest](../data/engine-migration-work.json) records the status and evidence of each E-item. [Project structure](../project-structure.md#implemented-bootstrap-and-contracts) links the implemented subset and its tests. This extends the [matter model](matter-model.md), not the numerical equations in the [GPU plan](../plans/fluid-gpu-redesign/plan.md).
 
 ## 1. Concrete separation
 
