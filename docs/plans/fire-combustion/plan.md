@@ -1,6 +1,6 @@
 # Fire and combustion integration plan
 
-**Revision:** 14 October 2026. FIRE-W00 baseline and FIRE-W01 contracts have recorded validation; corrected P1 combustion remains planned; FIRE-W08 is deferred. The [fire manifest](../../data/fire-combustion-work.json) owns the next item. Start with [handbook](../../README.md).
+**Revision:** 14 October 2026. The [fire manifest](../../data/fire-combustion-work.json) owns the status, order and next item of each FIRE-W task. Start with the [handbook](../../README.md).
 
 This plan incorporates the [preserved fire audit](../../evidence/fire-review-2026-09-23/FIRE_REVIEW.md) into the existing Rust/WASM + wgpu redesign. It is a bounded game-combustion model, not an implementation of a complete fire-engineering solver. [ADR-001](../../architecture/adr-001-rust-wasm-wgpu.md), the [GPU plan](../fluid-gpu-redesign/plan.md) and the [engine boundary](../../architecture/engine-boundary.md) remain in force.
 
@@ -10,7 +10,7 @@ This plan incorporates the [preserved fire audit](../../evidence/fire-review-202
 
 The imported audit records 12 characterization checks against the supplied `src(3).zip`: ten isolated subsystem checks and two complete physics-tick checks, F02 and F08. It confirmed the closed-boundary oxygen and cold-FIRE ignition defects through the full pipeline. Other findings are composition defects, documented scope limitations or simplified gameplay rules. The audit runner asserts those historical observations, including the bugs. Its success is not a pass of the corrected specification.
 
-Read [validation/fire-combustion.md](../../validation/fire-combustion.md) for the finding-to-gate mapping, evidence limits and reproduction policy. The imported report, runners, results and provenance are retained unchanged. Their original import did not modify or bundle application source. Fresh legacy Wood/Oil tempo checks belong in [the current combustion article](../../combustion.md); they do not reproduce the historical audit or pass corrected Rust/GPU gates. FIRE-W00 and FIRE-W01 have recorded baseline and contract validation. FIRE-W02-W07 and corrected FIRE-A gates remain planned; FIRE-W08 is deferred; no Rust/GPU chemistry is enabled.
+Read [validation/fire-combustion.md](../../validation/fire-combustion.md) for the finding-to-gate mapping, evidence limits and reproduction policy. The imported report, runners, results and provenance are retained unchanged. Their original import did not modify or bundle application source. Fresh legacy Wood/Oil tempo checks belong in [the current combustion article](../../combustion.md); they do not reproduce the historical audit or pass corrected Rust/GPU gates.
 
 ## 2. Scope and milestones
 
@@ -207,7 +207,7 @@ Run all FIRE-M7 fixtures plus save/load, failure injection, component capacity, 
 
 ### FIRE-W08: Extend fuel chemistry without reopening foundational defects
 
-**Status:** deferred. Requires a separate user activation decision; it is not a P1 dependency.
+**Activation:** requires a separate user decision. FIRE-W08 is not a P1 dependency.
 
 **P4 / C5. Engine work:** P4/C3-C6; no new E-work item. **Dependencies:** FIRE-W07.
 

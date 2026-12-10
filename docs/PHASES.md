@@ -7,7 +7,7 @@ fastlægger de målinger, der skal bevise resultatet.
 
 Se [STATUS.md](STATUS.md) for den valgte opgave og seneste fremdrift.
 Brug [håndbogen](README.md), når du skal fortsætte arbejdet.
-[Roadmap](roadmap.md) beskriver den tekniske rækkefølge og afhængighederne.
+[Roadmap](roadmap.md) beskriver omfanget af hver fase. Manifesterne ejer rækkefølge og afhængigheder.
 
 ## Hvad betyder P, M og E?
 

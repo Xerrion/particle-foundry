@@ -1,6 +1,6 @@
 # Rust/WASM + wgpu migration work packages
 
-**Revision:** 30 September 2026, current-sandbox migration scope. **Status:** E00-E03 and E05-E08 validated locally; E09 is in progress with an isolated [water reference](../../thermodynamics.md). E04 circuits and E10-E14 remain planned. [Baseline evidence](../../validation/p1-m0.md), [bootstrap evidence](../../validation/p1-m1.md), [E02 evidence](../../validation/p1-m1-e02.md), [E03 evidence](../../validation/p1-m1-e03.md), [E07 evidence](../../validation/p1-m3-e07.md) and [E08 evidence](../../validation/p1-m3-e08.md). P1 is the sole active release scope. P2-P9 are deferred and require a separate user decision to activate. **Selected decision:** [ADR-001](../../architecture/adr-001-rust-wasm-wgpu.md). **Entrypoint:** [handbook](../../README.md).
+**Revision:** 30 September 2026, current-sandbox migration scope. **Status owners:** the [engineering manifest](../../data/engine-migration-work.json) records the status and evidence of each E-item. The [phase manifest](../../data/development-phases.json) records the status of each phase. P2-P9 require a separate user decision to activate. **Selected decision:** [ADR-001](../../architecture/adr-001-rust-wasm-wgpu.md). **Entrypoint:** [handbook](../../README.md).
 
 ## Goal
 
@@ -30,7 +30,7 @@ The [current-sandbox scope](current-sandbox-scope.md) fixes the required materia
 | 2. Current sandbox coverage | M4-M6 / E09-E12, with E04 before E11 | Every current-sandbox scope row has an implementation and applicable reference/integration results, including current elemental forms, sources, fire, circuits and controls.              |
 | 3. Verified default switch  | M7 / E13-E14                         | Every scope row passes on the declared browser/device targets, including failure/recovery and sustained performance; the full GPU-M7 and FIRE-M7 evidence is recorded.                    |
 
-E00-E03 remain validated foundation work. E05-E06 have local CPU validation evidence, and E07-E08 have local native and browser GPU evidence. Checkpoint 1 is validated locally, and both [branch](https://github.com/Xerrion/particle-foundry/actions/runs/36572329356) and [pull request](https://github.com/Xerrion/particle-foundry/actions/runs/36572326343) CI passed on code commit `de34f1b`. E04 remains planned. Checkpoint 2 started with E09's isolated water reference. Execute only assigned work; this plan does not authorize automatic execution of deferred work.
+The [phase manifest](../../data/development-phases.json) records the next milestone. The [engineering manifest](../../data/engine-migration-work.json) records the status and evidence of each E-item. Execute only assigned work. This plan does not authorize automatic execution of deferred work.
 
 Freeze scene definitions, expected observables, accepted numerical changes and tolerances for each scope row before implementing it. Missing behavior, insufficient property domains, unrun hardware checks or a failing performance target keep the relevant row and P1 incomplete. An experimental subset may remain available, but cannot be used to narrow the default-switch checklist. Any removal of an existing capability from that checklist requires an explicit user scope decision.
 
@@ -265,7 +265,7 @@ Fresh synchronous cell reads, Canvas-only renderer signatures and submitted-time
 | P8    | shared catalogue/network/override persistence; TypeScript labels; no special second physics engine             | N7-N8                        |
 | P9    | Rust/native plus browser WASM/GPU matrix, TypeScript product regressions and package/recovery evidence         | Q0-Q2                        |
 
-P2-P9 are deferred. The table preserves conditional ownership if a phase is separately activated; it is not an execution queue. Completing P1 does not activate P2 or any later phase. New physics sources always apply through the owning backend's stage/transaction rules. P2 remains a distinct compressible model. P3-P5 retain the exact 40/83-element milestones. P6-P8 retain nuclide/radiation/reaction validation and 103/118-identity coverage; Rust/WASM does not change those scientific limits. P9 validates combined features, including browser execution and loss recovery.
+The table preserves conditional ownership if a phase is separately activated; it is not an execution queue. Completing P1 does not activate P2 or any later phase. New physics sources always apply through the owning backend's stage/transaction rules. P2 remains a distinct compressible model. P3-P5 retain the exact 40/83-element milestones. P6-P8 retain nuclide/radiation/reaction validation and 103/118-identity coverage; Rust/WASM does not change those scientific limits. P9 validates combined features, including browser execution and loss recovery.
 
 Use [the roadmap](../../roadmap.md) for deferred dependencies. If later work is explicitly activated, apply [backend-migration acceptance](../../validation/backend-migration.md) alongside its numerical gates and reuse the existing state owner. Do not build future modules during P1.
 
@@ -273,6 +273,6 @@ Use [the roadmap](../../roadmap.md) for deferred dependencies. If later work is 
 
 [FIRE-W00-W08](../fire-combustion/plan.md#8-work-packages) specialize the existing E-work; they do not add a prerequisite whole-engine rewrite or a second simulation. E00 captures the two full-pipeline bug regressions and useful controls. E02 reserves small inventory/source/visual contracts. E09 validates finite ventilation and hot property domains. E11 builds corrected Rust combustion then equivalent WGSL, E12 connects state-derived visuals, and E13-E14 require persistence and FIRE-M7 before promotion.
 
-Do not copy oxygen flood fills, cold-FIRE ignition, missing product transformations, contact-water extinction or timed smoke erasure into Rust. Preserve ledgered ignition and conservation controls. M3 remains nonreactive. FIRE-W08 and its P4 extensions are deferred; they require separate activation and are not P1 dependencies.
+Do not copy oxygen flood fills, cold-FIRE ignition, missing product transformations, contact-water extinction or timed smoke erasure into Rust. Preserve ledgered ignition and conservation controls. M3 remains nonreactive. FIRE-W08 and its P4 extensions require separate activation. They are not P1 dependencies.
 
 The [fire work manifest](../../data/fire-combustion-work.json) and [acceptance specification](../../validation/fire-combustion.md) separate historical F-characterization records from planned corrected FIRE-A evidence. The E00-E14 dependency graph remains unchanged.
