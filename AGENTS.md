@@ -85,7 +85,7 @@ Leave a short handoff: branch, commit, dirty state, completed checks and next bo
   [docs/project-structure.md](docs/project-structure.md) owns the module map.
 - Browser modules reach simulation operations, observations and view metadata only through `web/src/engine-client/`.
   The default sandbox uses `index.ts`. The GPU page uses the dedicated `wasm.ts` host.
-  Never import legacy backend internals or generated WASM from the UI. Biome enforces this rule.
+  Never import legacy backend internals or generated WASM from the UI. No lint rule checks this boundary, so check it in review.
 - Keep one authoritative state and transport owner for each live scene.
   GPU scenes use bounded commands and asynchronous observations stamped with tick and epoch.
   Never copy the whole world into JavaScript each frame. Never run two ticking worlds.
