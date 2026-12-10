@@ -1,54 +1,59 @@
 # Hvor er vi nu?
 
-**Status opdateret: 7. december 2026. Vi er i P1.**
-Standardspillet bruger stadig TypeScript. GPU-demoen har endnu ingen dokumenteret
-realtid eller 60 viste FPS. [Fortsæt arbejdet fra håndbogen](README.md).
+**Status kontrolleret 10. december 2026.** Vi er i fase P1.
+Standardspillet kører stadig på TypeScript-motoren. GPU-demoen på `/gpu.html`
+har endnu ingen dokumenteret realtid eller 60 viste FPS.
 
-| Niveau                 | Aktuelt spor                                                                                                        | Betydning                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| P1 · Fase              | Flyt det eksisterende spil til Rust/GPU                                                                             | Alle nuværende materialer, værktøjer og interaktioner skal med. Fasen er ikke færdig.     |
-| M3 · Milepæl           | Opfølgning på den begrænsede GPU-scene                                                                              | Demoen har lokal GPU-evidens. Det samlede krav om realtid, billedrate og respons mangler. |
-| E08 · Engineering-item | GPU-performance under [XER-64](https://linear.app/xerrion/issue/XER-64/run-the-experimental-gpu-scene-in-real-time) | XER-97 er merged. XER-96 fastlægger måleprotokollen til den kommende kvalifikation.       |
+| Niveau                 | Aktuelt spor                                                                                                   | Status                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| P1 · Fase              | Flyt det eksisterende spil til Rust/GPU                                                                        | I gang. Fasen er ikke færdig.                                                                        |
+| M3 · Milepæl           | Den begrænsede GPU-scene i browseren                                                                           | Manifesterne markerer E07 og E08 som valideret. Realtid, billedrate og respons er ikke dokumenteret. |
+| E08 · Engineering-item | GPU-ydelse under [XER-64](https://linear.app/xerrion/issue/XER-64/run-the-experimental-gpu-scene-in-real-time) | XER-64 er In Progress.                                                                               |
 
 P betyder fase, M betyder milepæl, og E betyder engineering-item.
-[Milestenene forklaret](PHASES.md) beskriver deres indhold.
+[Faser og milepæle](PHASES.md) forklarer indholdet.
 
-## Seneste leveringer
+## Merged på `main`
 
-[PR #35](https://github.com/Xerrion/particle-foundry/pull/35) blev merged 6. november.
-XER-97 bruger 16 trykiterationer pr. browserbatch. Tre parrede målinger på RTX
-viser 11,98 % kortere køretid som median mod otte iterationer. Simuleringsfelter
-og accepteret fremdrift er identiske.
-[Målinger og afgrænsning](validation/p1-m3-e08.md#coarse-pressure-completion-batching-on-24-october-2026).
+- [PR #35](https://github.com/Xerrion/particle-foundry/pull/35) blev merged 6. november 2026 ved `a08ee18`.
+  Den leverer XER-97. Browseren bruger nu 16 trykiterationer pr. batch i stedet for 8.
+  Tre parrede målinger på RTX gav 11,98 % kortere køretid som median.
+  Felter og accepteret fremdrift er identiske. Resultatet beviser ikke realtid eller 60 viste FPS.
+- [PR #36](https://github.com/Xerrion/particle-foundry/pull/36) blev merged 6. november 2026 ved `1adc382`. Den opdaterer afhængigheder og værktøjer.
+- [PR #34](https://github.com/Xerrion/particle-foundry/pull/34) blev merged 24. oktober 2026 ved `5714294`. Brugerfladen bruger nu Svelte og shadcn.
 
-1. Profilering i [PR #31](https://github.com/Xerrion/particle-foundry/pull/31) er merged den 15. oktober ved `3257888`. [XER-80](https://linear.app/xerrion/issue/XER-80/profile-pressure-convergence-and-gpu-completion-timing) er Done. Værktøjerne viser trykkonvergens, GPU-timing og browserspor. De dokumenterer ingen ny hastighedsforbedring. [Resultater og begrænsninger](validation/p1-m3-e08.md#pressure-convergence-and-completion-profiling-on-14-october-2026).
-2. Brandrettelsen for træ og olie i [PR #32](https://github.com/Xerrion/particle-foundry/pull/32) er merged ved `a8d9cc2`. [XER-99](https://linear.app/xerrion/issue/XER-99/restore-playable-wood-and-oil-burning-in-the-current-sandbox) er Done. Rettelsen gælder TypeScript-spillet. Almindelig spilafprøvning mangler, og Rust/GPU-brand i E11 er stadig planlagt. [Metode og evidens](combustion.md#legacy-woodoil-tempo-checkpoint-on-14-october-2026).
-3. RTX-baseline og krævede GPU-checks er dokumenteret i den mergede [PR #30](https://github.com/Xerrion/particle-foundry/pull/30). Vandpenslens sammenhængende streger er merged i [PR #28](https://github.com/Xerrion/particle-foundry/pull/28). [GPU-evidensen](validation/p1-m3-e08.md) ejer målinger og testopsætning.
+[GPU-evidensen](validation/p1-m3-e08.md) ejer målingerne. [Alle PR'er](https://github.com/Xerrion/particle-foundry/pulls?q=is%3Apr) viser ældre leveringer.
+Merged kode, lokale målinger og verificeret drift er tre forskellige stadier.
 
-Merged kode, lokale målinger og verificeret drift er forskellige leveringsstadier.
-De nye browsermålinger kvalificerer hverken realtid, 60 viste FPS eller offentlig drift.
+## Åbent
 
-## Næste arbejde i GPU-sporet
+- [XER-96](https://linear.app/xerrion/issue/XER-96) er In Progress.
+  [PR #37](https://github.com/Xerrion/particle-foundry/pull/37) leverer
+  [måleprotokollen](validation/p1-m3-e08-qualification.md) for viste billeder,
+  simuleringstid, penselrespons og fysisk kvalitet. PR'en er klar til review og er ikke merged.
+- [XER-98](https://linear.app/xerrion/issue/XER-98) er i Backlog. Den skal kvalificere realtid og
+  60 viste FPS i den begrænsede scene. XER-96 blokerer XER-98.
+- [XER-63](https://linear.app/xerrion/issue/XER-63) er In Progress. Den handler om manglende
+  trykkonvergens på GPU'en i en vedvarende browserscene.
+- [XER-33](https://linear.app/xerrion/issue/XER-33/add-full-supported-thermodynamics-and-phase-closure)
+  er In Progress. Den dækker E09: varme, termodynamik og faseskift.
+  En [afgrænset Rust-reference](thermodynamics.md) findes. Hele E09 er ikke færdig.
 
-[XER-96](https://linear.app/xerrion/issue/XER-96) fastlægger
-[måleprotokollen](validation/p1-m3-e08-qualification.md) for viste billeder,
-simuleringstid, penselrespons og fysisk kvalitet. [XER-98](https://linear.app/xerrion/issue/XER-98)
-skal køre kvalifikationen. Previewet kræver i dag pause før penselinput.
-Aktiv penselrespons skal kunne måles, mens simuleringen kører.
+Det valgte GPU-spor og planens rækkefølge er forskellige.
+[Fasemanifestet](data/development-phases.json) og [engineering-manifestet](data/engine-migration-work.json)
+angiver E09 som næste ufærdige engineering-item. E04 om elektriske kredsløb er planlagt.
 
-Slutmålet er hele det eksisterende spil med 60 viste FPS, simulering i realtid,
-hurtig betjening, fysisk troværdig adfærd og spilbart brandtempo.
-[Det fælles P1-krav](plans/fluid-gpu-redesign/plan.md#final-gameplay-target-clarified-on-13-october-2026)
-ejer accepten. Den begrænsede demo kan ikke afslutte hele migrationen.
+## Næste beslutning
 
-## Hvorfor siger planen M4/E09?
+Beslut, om PR #37 skal godkendes og merges. XER-98 kan først starte, når XER-96 er afsluttet.
+GPU-demoen accepterer i dag kun pensel, når simuleringen er sat på pause.
+Den aktive penseltest i XER-98 kræver pensel, mens simuleringen kører.
 
-P1/M4/E09 er manifesternes næste migrationsitem. Det dækker varme, termodynamik
-og faseskift. [XER-33](https://linear.app/xerrion/issue/XER-33/add-full-supported-thermodynamics-and-phase-closure)
-er In Progress. En [afgrænset Rust-reference](thermodynamics.md) findes.
-Hele opgaven er ikke færdig. M1/E04 om elektriske kredsløb mangler også.
-Det valgte GPU-spor og planens rækkefølge kan være forskellige.
+## Slutmål
 
-[Håndbogen](README.md) er startpunktet. [Fasemanifestet](data/development-phases.json)
-og [engineering-manifestet](data/engine-migration-work.json) ejer planens rækkefølge.
-[Dokumentationsguiden](documentation.md) beskriver, hvornår denne status skal opdateres.
+Hele det eksisterende spil skal køre på Rust/GPU med 60 viste FPS og simulering i realtid.
+Betjeningen skal være hurtig, adfærden fysisk troværdig, og træ og olie skal brænde i et spilbart tempo.
+Den begrænsede demo kan ikke afslutte hele migrationen. [Faser og milepæle](PHASES.md) beskriver vejen.
+
+Start fra [håndbogen](README.md). [Restarbejdet](remaining-work.md) og [roadmappen](roadmap.md) beskriver det tekniske arbejde.
+[Linear-projektet](https://linear.app/xerrion/project/particle-foundry-move-the-existing-sandbox-to-rustgpu-b424bc2ac381) følger opgaverne.
