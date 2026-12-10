@@ -138,13 +138,15 @@ impl GpuCoupledScene {
 
     /// Draws the selected committed generation on the scene's own device.
     /// A failed candidate never reaches this renderer. No simulation field is
-    /// mapped or copied to the host for a normal frame.
+    /// mapped or copied to the host for a normal frame. An optical tag is drawn
+    /// in the same pass and draw call.
     pub(crate) fn render_committed(
         &self,
         renderer: &SceneRenderer,
         target: &wgpu::TextureView,
         target_size_px: [u32; 2],
         viewport: RenderViewport,
+        optical_tag: Option<OpticalTag>,
     ) -> Result<(), String> {
         let context = &self.scene.context;
         let mut encoder = context
@@ -164,6 +166,7 @@ impl GpuCoupledScene {
                 headers: &self.scene.headers,
                 committed_mass_kg: &self.scene.committed().mass_kg,
             },
+            optical_tag,
         )?;
         context.queue.submit([encoder.finish()]);
         Ok(())

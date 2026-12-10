@@ -208,6 +208,7 @@ mod tests {
                         &view,
                         [96, 54],
                         RenderViewport::full(Grid::new(WIDTH as f64, HEIGHT as f64).unwrap()),
+                        None,
                     )
                     .expect("render committed generation");
                 read_render_samples(&context, &target)
