@@ -76,8 +76,9 @@ impl BrowserGpuScene {
             .map_err(|error| JsValue::from_str(&error))
     }
 
-    /// Applies one bounded water or air brush while the scene owner is idle.
-    /// The commit changes resident GPU state without advancing model time.
+    /// Applies one bounded water or air brush while the scene owner is idle
+    /// at a completed outer tick. The commit changes resident GPU state without
+    /// advancing model time.
     pub fn paint(
         &self,
         center_x: JsValue,
@@ -105,7 +106,8 @@ impl BrowserGpuScene {
         Ok(format_progress(progress, false, false))
     }
 
-    /// Applies a continuous water or air stroke while the scene owner is idle.
+    /// Applies a continuous water or air stroke while the scene owner is idle
+    /// at a completed outer tick.
     /// Endpoint coordinates and radius must be nonnegative integers.
     /// Radius zero selects crossed cell interiors, with diagonal corner ties excluded.
     pub fn paint_stroke(

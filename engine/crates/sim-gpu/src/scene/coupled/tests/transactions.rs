@@ -108,6 +108,51 @@ fn numerical_retry_counts_attempts_and_respects_accepted_substep_budget() {
 
 #[test]
 #[ignore = "requires a native GPU compute adapter"]
+fn paint_inside_an_open_outer_tick_is_refused_without_a_commit() {
+    block_on(async {
+        let context = GpuContext::new().await.unwrap();
+        let mut scene = GpuCoupledScene::new(
+            &context,
+            uniform_air_seed(),
+            GpuScenePhysics {
+                cell_dynamic_viscosity_pa_s: None,
+                gravity_m_s2: 0.0,
+                pressure: PressureConfig::default(),
+            },
+        )
+        .unwrap();
+        scene.test_numerical_rejections = 1;
+        let GpuTickOutcome::Paused { .. } = scene.advance_outer_tick(1).await.unwrap() else {
+            panic!("one accepted refined step must leave the outer tick open");
+        };
+        let open = scene.progress();
+        assert!(open.remaining_outer_s > 0.0);
+        let committed = read_fixture_committed_state(&scene.scene).await.unwrap();
+        for result in [
+            scene.paint(0, 0, 1, GpuPaintMaterial::Water),
+            scene.paint_stroke([0, 0], [1, 1], 1, GpuPaintMaterial::Water),
+        ] {
+            let error = result.unwrap_err();
+            assert!(error.contains("completed outer tick"), "{error}");
+        }
+        assert_eq!(scene.progress(), open);
+        assert_eq!(
+            read_fixture_committed_state(&scene.scene).await.unwrap(),
+            committed
+        );
+        assert!(matches!(
+            scene.advance_outer_tick(1).await.unwrap(),
+            GpuTickOutcome::Complete { .. }
+        ));
+        let boundary = scene.progress();
+        assert_eq!(boundary.remaining_outer_s, 0.0);
+        scene.paint(0, 0, 1, GpuPaintMaterial::Water).unwrap();
+        assert_eq!(scene.progress().state_revision, boundary.state_revision + 1);
+    });
+}
+
+#[test]
+#[ignore = "requires a native GPU compute adapter"]
 fn numerical_refinement_exhaustion_preserves_committed_fields_and_time() {
     block_on(async {
         let context = GpuContext::new().await.unwrap();

@@ -7,18 +7,27 @@ const previousGlobals = new Map<PropertyKey, PropertyDescriptor | undefined>();
 
 function installGlobal(key: PropertyKey, value: unknown): void {
   previousGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-  Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  Object.defineProperty(globalThis, key, {
+    configurable: true,
+    writable: true,
+    value,
+  });
 }
 
 let sceneEpoch = 1;
+let sceneTick = 0;
+let remainingOuterS = 0;
+let stateRevision = 0;
 let resetPending = false;
 let probeInFlight = false;
+let stepInFlight = false;
 let rejectProbe: ((reason: Error) => void) | undefined;
 let renderCalls = 0;
 let disposeCalls = 0;
 let freeCalls = 0;
 let reloadCalls = 0;
 let frameCallback: FrameRequestCallback | undefined;
+let settleStep: ((remaining: number) => void) | undefined;
 let rejectStep: ((reason: Error) => void) | undefined;
 const paintCalls: Parameters<BrowserGpuSceneSession["paint"]>[] = [];
 const strokeCalls: Parameters<BrowserGpuSceneSession["paintStroke"]>[] = [];
@@ -26,12 +35,26 @@ const strokeCalls: Parameters<BrowserGpuSceneSession["paintStroke"]>[] = [];
 function status(): string {
   return JSON.stringify({
     epoch: sceneEpoch,
-    tick: 0,
-    acceptedTimeS: 0,
-    stateRevision: 0,
-    busy: probeInFlight,
+    tick: sceneTick,
+    acceptedTimeS: sceneTick / 60,
+    remainingOuterS,
+    stateRevision,
+    busy: probeInFlight || stepInFlight,
     resetPending,
   });
+}
+
+function startEpoch(): void {
+  sceneEpoch++;
+  sceneTick = 0;
+  remainingOuterS = 0;
+  stateRevision = 0;
+}
+
+// Mirrors the Rust owner: paint needs an idle owner at a completed outer tick.
+function requireIdleTickBoundary(): void {
+  if (probeInFlight || stepInFlight) throw new Error("GPU browser scene busy");
+  if (remainingOuterS !== 0) throw new Error("GPU paint needs a completed outer tick");
 }
 
 const scene: BrowserGpuSceneSession = {
@@ -46,16 +69,38 @@ const scene: BrowserGpuSceneSession = {
     return true;
   },
   resize: () => {},
-  advance: () =>
-    new Promise<string>((_resolve, reject) => {
-      rejectStep = reject;
-    }),
+  advance: () => {
+    stepInFlight = true;
+    return new Promise<string>((resolve, reject) => {
+      settleStep = (remaining) => {
+        stepInFlight = false;
+        if (resetPending) {
+          resetPending = false;
+          startEpoch();
+          reject(new Error("GPU browser scene reset during advance"));
+          return;
+        }
+        stateRevision++;
+        remainingOuterS = remaining;
+        if (remaining === 0) sceneTick++;
+        resolve(status());
+      };
+      rejectStep = (reason) => {
+        stepInFlight = false;
+        reject(reason);
+      };
+    });
+  },
   paint: (...args) => {
+    requireIdleTickBoundary();
     paintCalls.push(args);
+    stateRevision++;
     return status();
   },
   paintStroke: (...args) => {
+    requireIdleTickBoundary();
     strokeCalls.push(args);
+    stateRevision++;
     return status();
   },
   probe: () => {
@@ -66,8 +111,8 @@ const scene: BrowserGpuSceneSession = {
   },
   checkpoint_prototype: async () => new Uint8Array(),
   reset: () => {
-    if (probeInFlight) resetPending = true;
-    else sceneEpoch++;
+    if (probeInFlight || stepInFlight) resetPending = true;
+    else startEpoch();
     return status();
   },
   dispose: () => {
@@ -117,6 +162,19 @@ function preparePainting(): void {
   element<HTMLInputElement>("#gpuPaintRadius").value = "4";
   paintCalls.length = 0;
   strokeCalls.length = 0;
+}
+
+/** Resumes the paused page and starts one advance batch. */
+function resumeAndStep(): void {
+  element<HTMLButtonElement>("#gpuPause").click();
+  frameCallback?.(0);
+  expect(stepInFlight).toBe(true);
+}
+
+/** Settles the batch in flight. Zero remaining time completes the outer tick. */
+async function finishStep(remaining: number): Promise<void> {
+  settleStep?.(remaining);
+  await Bun.sleep(0);
 }
 
 beforeAll(async () => {
@@ -221,17 +279,12 @@ test("ignores secondary pointers and starts no bridge after leaving the canvas",
   expect(strokeCalls).toEqual([[100, 80, 120, 80, 4, "water"]]);
 });
 
-test("cancel, lost capture, reset, resume, and hiding the page end the current stroke", () => {
+test("cancel, lost capture, reset, and hiding the page end the current stroke", () => {
   const canvas = element<HTMLCanvasElement>("#gpuCanvas");
   for (const stop of [
     () => pointer("pointercancel", 100, 80),
     () => pointer("lostpointercapture", 100, 80),
     () => element<HTMLButtonElement>("#gpuReset").click(),
-    () => {
-      element<HTMLButtonElement>("#gpuPause").click();
-      pointer("pointerdown", 200, 80);
-      element<HTMLButtonElement>("#gpuPause").click();
-    },
     () => {
       Object.defineProperty(dom.document, "hidden", {
         configurable: true,
@@ -272,22 +325,123 @@ test("an active probe ends a stroke and blocks painting", async () => {
   expect(strokeCalls).toHaveLength(0);
 });
 
-test("pending and failed GPU steps block painting until reset", async () => {
+test("a failed GPU step blocks painting until reset", async () => {
   preparePainting();
-  element<HTMLButtonElement>("#gpuPause").click();
-  frameCallback?.(0);
-  element<HTMLButtonElement>("#gpuPause").click();
-  pointer("pointerdown", 100, 80);
-  expect(paintCalls).toHaveLength(0);
+  resumeAndStep();
   rejectStep?.(new Error("GPU test step failed"));
   await Bun.sleep(0);
   pointer("pointerdown", 100, 80);
+  pointer("pointerup", 100, 80);
   expect(paintCalls).toHaveLength(0);
   expect(element<HTMLParagraphElement>("#gpuError").hidden).toBe(false);
   element<HTMLButtonElement>("#gpuReset").click();
   pointer("pointerdown", 200, 80);
   pointer("pointerup", 200, 80);
   expect(paintCalls).toEqual([[200, 80, 4, "water"]]);
+});
+
+test("running input commits once at the next completed tick, never inside one", async () => {
+  preparePainting();
+  resumeAndStep();
+  pointer("pointerdown", 100, 80);
+  pointer("pointermove", 150, 80);
+  expect(element<HTMLCanvasElement>("#gpuCanvas").hasPointerCapture(1)).toBe(true);
+  await finishStep(0.5 / 60);
+  expect(paintCalls).toHaveLength(0);
+  expect(strokeCalls).toHaveLength(0);
+
+  frameCallback?.(0);
+  pointer("pointerup", 200, 80);
+  await finishStep(0);
+  expect(paintCalls).toEqual([[100, 80, 4, "water"]]);
+  expect(strokeCalls).toEqual([
+    [100, 80, 150, 80, 4, "water"],
+    [150, 80, 200, 80, 4, "water"],
+  ]);
+  expect(element<HTMLParagraphElement>("#gpuPaintMessage").textContent).toBe(
+    "Water brush accepted at cell 200, 80. Fixed walls stay unchanged.",
+  );
+  expect(element<HTMLParagraphElement>("#gpuError").hidden).toBe(true);
+
+  frameCallback?.(0);
+  await finishStep(0);
+  expect(paintCalls).toHaveLength(1);
+  expect(strokeCalls).toHaveLength(2);
+  element<HTMLButtonElement>("#gpuPause").click();
+});
+
+test("pause inside an outer tick finishes that tick before queued paint commits", async () => {
+  preparePainting();
+  resumeAndStep();
+  await finishStep(0.5 / 60);
+  element<HTMLButtonElement>("#gpuPause").click();
+  expect(element<HTMLSpanElement>("#gpuStatus").textContent).toBe(
+    "Pausing after current GPU tick",
+  );
+  expect(element<HTMLButtonElement>("#gpuProbeAt").disabled).toBe(true);
+  pointer("pointerdown", 100, 80);
+  pointer("pointerup", 100, 80);
+  expect(paintCalls).toHaveLength(0);
+
+  frameCallback?.(0);
+  expect(stepInFlight).toBe(true);
+  await finishStep(0);
+  expect(paintCalls).toEqual([[100, 80, 4, "water"]]);
+  expect(element<HTMLSpanElement>("#gpuStatus").textContent).toBe("Paused");
+  frameCallback?.(0);
+  expect(stepInFlight).toBe(false);
+});
+
+test("reset drops queued paint and the stale step leaves the new epoch untouched", async () => {
+  preparePainting();
+  const epochBefore = sceneEpoch;
+  resumeAndStep();
+  pointer("pointerdown", 100, 80);
+  pointer("pointermove", 150, 80);
+  element<HTMLButtonElement>("#gpuReset").click();
+  expect(resetPending).toBe(true);
+  pointer("pointerdown", 120, 80);
+  await finishStep(0);
+
+  expect(sceneEpoch).toBe(epochBefore + 1);
+  expect(element<HTMLOutputElement>("#gpuEpoch").value).toBe(String(sceneEpoch));
+  expect(element<HTMLParagraphElement>("#gpuError").hidden).toBe(true);
+  expect(paintCalls).toHaveLength(0);
+  expect(strokeCalls).toHaveLength(0);
+  expect(stateRevision).toBe(0);
+
+  frameCallback?.(0);
+  pointer("pointerdown", 200, 80);
+  pointer("pointerup", 200, 80);
+  await finishStep(0);
+  expect(paintCalls).toEqual([[200, 80, 4, "water"]]);
+  expect(strokeCalls).toHaveLength(0);
+  element<HTMLButtonElement>("#gpuPause").click();
+});
+
+test("a full paint queue rejects input visibly instead of dropping it", async () => {
+  preparePainting();
+  resumeAndStep();
+  pointer("pointerdown", 0, 10);
+  for (let x = 1; x < 64; x++) pointer("pointermove", x, 10);
+  const canvas = element<HTMLCanvasElement>("#gpuCanvas");
+  expect(canvas.hasPointerCapture(1)).toBe(true);
+  pointer("pointermove", 64, 10);
+  expect(element<HTMLParagraphElement>("#gpuPaintMessage").textContent).toBe(
+    "Paint at cell 64, 10 rejected. 64 commands already wait for the next GPU tick.",
+  );
+  expect(canvas.hasPointerCapture(1)).toBe(false);
+  pointer("pointerdown", 70, 10);
+  expect(canvas.hasPointerCapture(1)).toBe(false);
+  expect(element<HTMLParagraphElement>("#gpuPaintMessage").textContent).toBe(
+    "Paint at cell 70, 10 rejected. 64 commands already wait for the next GPU tick.",
+  );
+
+  await finishStep(0);
+  expect(paintCalls).toEqual([[0, 10, 4, "water"]]);
+  expect(strokeCalls).toHaveLength(63);
+  expect(strokeCalls.at(-1)).toEqual([62, 10, 63, 10, 4, "water"]);
+  element<HTMLButtonElement>("#gpuPause").click();
 });
 
 test("coordinate painting remains available without a pointer stroke", () => {

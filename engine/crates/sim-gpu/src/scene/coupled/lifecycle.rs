@@ -100,7 +100,16 @@ impl GpuCoupledScene {
         Ok(capture.into_prototype_bytes())
     }
 
+    /// Refuses a control edit inside an outer tick, so paint never splits one.
+    fn require_completed_outer_tick(&self) -> Result<(), String> {
+        if self.remaining_outer_s != 0.0 {
+            return Err("GPU paint needs a completed outer tick".into());
+        }
+        Ok(())
+    }
+
     /// Applies a bounded control edit to detached resident state at zero model time.
+    /// The scene must be at a completed outer tick.
     pub(crate) fn paint(
         &mut self,
         center_x: u32,
@@ -108,11 +117,13 @@ impl GpuCoupledScene {
         radius: u32,
         material: GpuPaintMaterial,
     ) -> Result<(), String> {
+        self.require_completed_outer_tick()?;
         self.paint_stage
             .apply(&mut self.scene, center_x, center_y, radius, material)
     }
 
     /// Sweeps a bounded circular brush in one detached generation at zero model time.
+    /// The scene must be at a completed outer tick.
     pub(crate) fn paint_stroke(
         &mut self,
         from: [u32; 2],
@@ -120,6 +131,7 @@ impl GpuCoupledScene {
         radius: u32,
         material: GpuPaintMaterial,
     ) -> Result<(), String> {
+        self.require_completed_outer_tick()?;
         self.paint_stage
             .apply_stroke(&mut self.scene, from, to, radius, material)
     }
