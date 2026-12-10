@@ -62,10 +62,14 @@ uncertainty. Any step failure, lost paint command or hidden tab fails the
 applicable run. A capture fault invalidates a run. Keep its artifacts and reason
 before repeating it.
 
-The [current preview](../../web/src/gpu-main.ts) only accepts painting while
-paused and idle. That path can seed the fixture. The active gate requires
-acceptance and visible Water from real pointer input while the simulation
-continues advancing.
+The [current preview](../../web/src/gpu-main.ts) accepts Water brush input from
+real pointer events while the simulation advances. A bounded queue holds at most
+64 paint commands. A full queue rejects new input and shows a message. The page
+commits queued commands in input order after the next completed outer tick.
+The Rust owner refuses paint inside an outer tick. Reset discards commands from
+the old epoch. Pause finishes the open outer tick before it stops the clock.
+A paused click at a completed tick still commits at once, so it can seed the
+fixture. The measured active run is still pending. No active gate result exists.
 
 ## Measure the physical display
 

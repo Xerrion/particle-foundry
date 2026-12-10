@@ -137,6 +137,7 @@ impl GpuBrowserScene {
 
     /// Replaces fluid below a bounded circular brush in the detached GPU generation.
     /// Fixed walls stay unchanged. The scene commits at zero accepted model time.
+    /// The scene must be at a completed outer tick.
     pub fn paint(
         &mut self,
         center_x: u32,
@@ -155,6 +156,7 @@ impl GpuBrowserScene {
 
     /// Replaces fluid along a segment swept by a circular brush in one GPU commit.
     /// Both endpoints must be inside the grid. Fixed walls and model time stay unchanged.
+    /// The scene must be at a completed outer tick.
     /// Radius zero selects crossed cell interiors, with diagonal corner ties excluded.
     pub fn paint_stroke(
         &mut self,

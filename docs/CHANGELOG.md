@@ -1,5 +1,18 @@
 # Documentation change log
 
+## 10 December 2026: accept GPU preview paint while the scene runs
+
+The [GPU preview](../web/src/gpu-main.ts) now accepts Water and Air brush input
+while the simulation advances. A bounded queue of 64 commands carries the input.
+The page commits the queue at the next completed outer tick of the same epoch.
+A full queue rejects new input and shows a message. Reset discards queued
+commands. Pause finishes the open outer tick, and a paused click at a completed
+tick still commits at once. The Rust scene owner now refuses paint inside an
+outer tick. The [qualification protocol](validation/p1-m3-e08-qualification.md#run-order-and-acceptance-windows)
+records the new behavior. For [XER-98](https://linear.app/xerrion/issue/XER-98),
+the measured active run is still pending. This change claims no real time,
+displayed FPS or input latency result.
+
 ## 10 December 2026: let the manifests own work order and status
 
 Rewrote [the work reference](remaining-work.md) and [the roadmap](roadmap.md)

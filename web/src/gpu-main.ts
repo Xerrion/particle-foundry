@@ -15,10 +15,24 @@ interface SceneStatus {
   epoch: number;
   tick: number;
   acceptedTimeS: number;
+  remainingOuterS: number;
   stateRevision: number;
   busy: boolean;
   resetPending: boolean;
 }
+
+/** One accepted brush input. It waits for a completed outer tick of its epoch. */
+interface PaintCommand {
+  epoch: number;
+  to: PaintPoint;
+  from?: PaintPoint;
+  brush: PaintBrush;
+  /** DOM event time of the input that produced this command. */
+  timeStamp: number;
+}
+
+/** Maximum number of paint commands that can wait for the next completed tick. */
+const PAINT_QUEUE_LIMIT = 64;
 
 function requiredElement<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -58,6 +72,8 @@ let disposed = false;
 let revision = 0;
 let pendingResetEpoch: number | undefined;
 let scheduledFrame: number | undefined;
+/** Command transport only. The GPU scene owns all committed state. */
+const paintQueue: PaintCommand[] = [];
 
 function parseStatus(value: string): SceneStatus {
   const parsed: unknown = JSON.parse(value);
@@ -65,7 +81,15 @@ function parseStatus(value: string): SceneStatus {
     throw new Error("GPU scene returned an invalid status");
   }
   const status = parsed as Record<string, unknown>;
-  const { epoch, tick, acceptedTimeS, stateRevision, busy, resetPending } = status;
+  const {
+    epoch,
+    tick,
+    acceptedTimeS,
+    remainingOuterS,
+    stateRevision,
+    busy,
+    resetPending,
+  } = status;
   if (
     typeof epoch !== "number" ||
     !Number.isSafeInteger(epoch) ||
@@ -76,6 +100,9 @@ function parseStatus(value: string): SceneStatus {
     typeof acceptedTimeS !== "number" ||
     !Number.isFinite(acceptedTimeS) ||
     acceptedTimeS < 0 ||
+    typeof remainingOuterS !== "number" ||
+    !Number.isFinite(remainingOuterS) ||
+    remainingOuterS < 0 ||
     typeof stateRevision !== "number" ||
     !Number.isSafeInteger(stateRevision) ||
     stateRevision < 0 ||
@@ -84,7 +111,15 @@ function parseStatus(value: string): SceneStatus {
   ) {
     throw new Error("GPU scene returned an invalid status");
   }
-  return { epoch, tick, acceptedTimeS, stateRevision, busy, resetPending };
+  return {
+    epoch,
+    tick,
+    acceptedTimeS,
+    remainingOuterS,
+    stateRevision,
+    busy,
+    resetPending,
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -111,18 +146,21 @@ function clearError(): void {
   errorText.hidden = true;
 }
 
+/** Accepts paint input while running or paused. Commits wait for a completed tick. */
 function paintAvailable(): boolean {
   return Boolean(
     scene &&
       !disposed &&
-      !running &&
-      !activeStep &&
       !activeProbe &&
       !failed &&
       !document.hidden &&
-      !progress?.busy &&
       !progress?.resetPending,
   );
+}
+
+/** The scene advances while running. After Pause it finishes the open outer tick. */
+function stepping(): boolean {
+  return running || (progress?.remainingOuterS ?? 0) > 0;
 }
 
 function refreshView(): void {
@@ -131,7 +169,7 @@ function refreshView(): void {
   const paintable = paintAvailable();
   paintAtButton.disabled = !paintable;
   probeAtButton.disabled =
-    !scene || disposed || running || activeStep || activeProbe || failed;
+    !scene || disposed || stepping() || activeStep || activeProbe || failed;
   canvas.dataset.paintable = String(paintable);
   if (!paintable) pointerPaint.cancel();
   pauseButton.textContent = running ? "Pause" : "Resume";
@@ -149,9 +187,9 @@ function refreshView(): void {
   } else if (progress?.resetPending) {
     stateLight.dataset.state = "resetting";
     statusText.textContent = "Reset waiting for current GPU step";
-  } else if (!running && activeStep) {
+  } else if (!running && (activeStep || stepping())) {
     stateLight.dataset.state = "paused";
-    statusText.textContent = "Pausing after current GPU step";
+    statusText.textContent = "Pausing after current GPU tick";
   } else if (document.hidden) {
     stateLight.dataset.state = "paused";
     statusText.textContent = "Paused while tab is hidden";
@@ -164,31 +202,95 @@ function refreshView(): void {
   }
 }
 
-function commitPaint(to: PaintPoint, brush: PaintBrush, from?: PaintPoint): boolean {
-  if (!scene || !paintAvailable()) return false;
-  try {
-    const { material, radius } = brush;
-    const status = from
-      ? scene.paintStroke(from.x, from.y, to.x, to.y, radius, material)
-      : scene.paint(to.x, to.y, radius, material);
-    progress = parseStatus(status);
-    scene.render();
+/**
+ * Commits all waiting paint in input order at a completed outer tick.
+ * Commands from an earlier epoch are discarded. A failure discards the rest.
+ * The caller renders when `committed` is positive.
+ */
+function drainPaintQueue(): { committed: number; rejected: boolean } {
+  const currentScene = scene;
+  // Commit only when the idle owner sits at a completed outer tick.
+  if (
+    !currentScene ||
+    !progress ||
+    paintQueue.length === 0 ||
+    disposed ||
+    failed ||
+    activeStep ||
+    activeProbe ||
+    progress.busy ||
+    progress.resetPending ||
+    progress.remainingOuterS !== 0
+  ) {
+    return { committed: 0, rejected: false };
+  }
+  const epoch = progress.epoch;
+  let last: PaintCommand | undefined;
+  let committed = 0;
+  for (const command of paintQueue.splice(0)) {
+    if (command.epoch !== epoch) continue;
+    try {
+      const { to, from, brush } = command;
+      const status = from
+        ? currentScene.paintStroke(
+            from.x,
+            from.y,
+            to.x,
+            to.y,
+            brush.radius,
+            brush.material,
+          )
+        : currentScene.paint(to.x, to.y, brush.radius, brush.material);
+      progress = parseStatus(status);
+      last = command;
+      committed += 1;
+    } catch (error) {
+      paintMessage.textContent = `Paint command failed: ${errorMessage(error)}`;
+      pointerPaint.cancel();
+      return { committed, rejected: true };
+    }
+  }
+  if (last) {
+    const { to, brush } = last;
     paintX.value = String(to.x);
     paintY.value = String(to.y);
-    paintMessage.textContent = `${material === "water" ? "Water" : "Air"} brush accepted at cell ${to.x}, ${to.y}. Fixed walls stay unchanged.`;
-    refreshView();
-    return true;
-  } catch (error) {
-    paintMessage.textContent = `Paint command failed: ${errorMessage(error)}`;
-    return false;
+    paintMessage.textContent = `${brush.material === "water" ? "Water" : "Air"} brush accepted at cell ${to.x}, ${to.y}. Fixed walls stay unchanged.`;
   }
+  return { committed, rejected: false };
 }
 
-function paintCell(x: number, y: number): PaintBrush | undefined {
+/** Commits waiting paint now when the paused scene is idle at a completed tick. */
+function commitPausedPaint(): boolean {
+  if (running) return true;
+  const { committed, rejected } = drainPaintQueue();
+  if (committed > 0) {
+    scene?.render();
+    refreshView();
+  }
+  return !rejected;
+}
+
+/** Queues one command for the current epoch. A full queue rejects it visibly. */
+function submitPaint(
+  to: PaintPoint,
+  brush: PaintBrush,
+  timeStamp: number,
+  from?: PaintPoint,
+): boolean {
+  if (!progress) return false;
+  if (paintQueue.length >= PAINT_QUEUE_LIMIT) {
+    paintMessage.textContent = `Paint at cell ${to.x}, ${to.y} rejected. ${PAINT_QUEUE_LIMIT} commands already wait for the next GPU tick.`;
+    return false;
+  }
+  paintQueue.push({ epoch: progress.epoch, to, from, brush, timeStamp });
+  return commitPausedPaint();
+}
+
+function paintCell(x: number, y: number, timeStamp: number): PaintBrush | undefined {
   if (!paintAvailable()) {
     paintMessage.textContent = failed
       ? "Reset the scene before painting again."
-      : "Pause and wait for the current GPU step before painting.";
+      : "Wait for the current GPU operation before painting.";
     return;
   }
   const material = paintMaterial.value;
@@ -197,13 +299,13 @@ function paintCell(x: number, y: number): PaintBrush | undefined {
     return;
   }
   const brush: PaintBrush = { radius: Number(paintRadius.value), material };
-  return commitPaint({ x, y }, brush) ? brush : undefined;
+  return submitPaint({ x, y }, brush, timeStamp) ? brush : undefined;
 }
 
 async function probeCell(x: number, y: number): Promise<void> {
   const currentScene = scene;
   if (!currentScene || disposed) return;
-  if (running || activeStep || activeProbe || failed) {
+  if (stepping() || activeStep || activeProbe || failed) {
     probeMessage.textContent =
       "Pause and wait for the current GPU operation before inspecting.";
     return;
@@ -254,7 +356,7 @@ async function probeCell(x: number, y: number): Promise<void> {
 function scheduleStep(): void {
   if (
     !scene ||
-    !running ||
+    !stepping() ||
     failed ||
     disposed ||
     document.hidden ||
@@ -274,7 +376,7 @@ async function advanceOnce(): Promise<void> {
   const currentScene = scene;
   if (
     !currentScene ||
-    !running ||
+    !stepping() ||
     failed ||
     disposed ||
     document.hidden ||
@@ -309,6 +411,7 @@ async function advanceOnce(): Promise<void> {
       showError("GPU step failed.", stepError);
       return;
     }
+    drainPaintQueue();
     currentScene.render();
     refreshView();
     scheduleStep();
@@ -321,6 +424,8 @@ pauseButton.addEventListener("click", () => {
   running = !running;
   if (running) {
     clearError();
+  } else {
+    commitPausedPaint();
   }
   refreshView();
   scheduleStep();
@@ -332,15 +437,15 @@ paintRadius.addEventListener("input", () => {
 
 const pointerPaint = bindGpuPaintPointer(canvas, {
   available: paintAvailable,
-  begin: ({ x, y }) => paintCell(x, y),
-  segment: (from, to, brush) => commitPaint(to, brush, from),
+  begin: ({ x, y }, timeStamp) => paintCell(x, y, timeStamp),
+  segment: (from, to, brush, timeStamp) => submitPaint(to, brush, timeStamp, from),
 });
 
-paintAtButton.addEventListener("click", () => {
+paintAtButton.addEventListener("click", (event) => {
   if (!paintX.reportValidity() || !paintY.reportValidity()) {
     return;
   }
-  paintCell(Number(paintX.value), Number(paintY.value));
+  paintCell(Number(paintX.value), Number(paintY.value), event.timeStamp);
 });
 
 probeAtButton.addEventListener("click", () => {
@@ -359,11 +464,13 @@ document.addEventListener("visibilitychange", () => {
     cancelAnimationFrame(scheduledFrame);
     scheduledFrame = undefined;
   }
+  commitPausedPaint();
   refreshView();
 });
 
 resetButton.addEventListener("click", () => {
   pointerPaint.cancel();
+  paintQueue.length = 0;
   if (!scene) {
     return;
   }
@@ -376,7 +483,7 @@ resetButton.addEventListener("click", () => {
     if (!progress.resetPending) {
       scene.render();
     }
-    paintMessage.textContent = "Pause before painting.";
+    paintMessage.textContent = "Click or drag on the canvas to paint.";
     refreshView();
     scheduleStep();
   } catch (error) {

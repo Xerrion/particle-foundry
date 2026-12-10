@@ -9,9 +9,17 @@ export interface PaintBrush {
 }
 
 interface PaintPointerOptions {
+  /** Reports whether the page accepts paint input now. */
   available(): boolean;
-  begin(point: PaintPoint): PaintBrush | undefined;
-  segment(from: PaintPoint, to: PaintPoint, brush: PaintBrush): boolean;
+  /** Accepts the first point of a stroke. `timeStamp` is the DOM event time. */
+  begin(point: PaintPoint, timeStamp: number): PaintBrush | undefined;
+  /** Accepts one connected segment. `timeStamp` is the DOM event time. */
+  segment(
+    from: PaintPoint,
+    to: PaintPoint,
+    brush: PaintBrush,
+    timeStamp: number,
+  ): boolean;
 }
 
 /** Connects accepted pointer samples without extending strokes across unavailable state. */
@@ -50,8 +58,9 @@ export function bindGpuPaintPointer(
     }
     event.preventDefault();
     if (to.x === current.last.x && to.y === current.last.y) return;
-    if (options.segment(current.last, to, current.brush)) current.last = to;
-    else cancel();
+    if (options.segment(current.last, to, current.brush, event.timeStamp)) {
+      current.last = to;
+    } else cancel();
   }
 
   canvas.addEventListener("pointerdown", (event) => {
@@ -60,7 +69,7 @@ export function bindGpuPaintPointer(
     const point = pointAt(event);
     if (!point) return;
     event.preventDefault();
-    const brush = options.begin(point);
+    const brush = options.begin(point, event.timeStamp);
     if (!brush) return;
     stroke = { pointerId: event.pointerId, last: point, brush: { ...brush } };
     canvas.setPointerCapture(event.pointerId);
