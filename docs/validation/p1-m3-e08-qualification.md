@@ -130,6 +130,69 @@ the conservative lower bound. If a valid measurement interval crosses a limit,
 its result is inconclusive. Keep that evidence and repeat with more precise
 capture. A result entirely outside the limit is a failure.
 
+## Instrumentation switches
+
+The [qualification recorder](../../web/src/qualify/) is opt-in. Without
+`qualify=1` in the URL, `/gpu.html` behaves as before: it loads no recorder
+chunk, installs no `window.gpuQualification` and makes no `drawStamp` or
+`setOpticalTag` call. The [runbook](gpu-benchmark-runbooks.md#gpu-preview-qualification-page)
+lists the steps. No measured result from this instrumentation exists yet.
+
+| Parameter   | Effect                                                         |
+| ----------- | -------------------------------------------------------------- |
+| `qualify=1` | Loads the recorder and installs `window.gpuQualification`      |
+| `tag=1`     | Draws the optical frame tag from the first frame               |
+| `log=1`     | Records from page start; without it, recording starts disabled |
+
+Each parameter accepts `0` or `1`. Any other value stops the page with an error.
+`gpuQualification.setTag(enabled)` and `gpuQualification.setLogging(enabled)`
+switch the tag and the log separately without a reload, for the paired controls.
+A tag change takes effect at the next draw. `snapshot()` returns the log as
+plain JSON with `capacity`, `overflowed`, `startedAtMonoMs`, `timeOrigin`,
+build identity, adapter and display details. `clear()` empties the log.
+
+The [recorder](../../web/src/qualify/log.ts) keeps four tables. All times are
+`performance.now()` milliseconds. `domTimeStamp` is the DOM `event.timeStamp`
+on the same clock.
+
+- **Publications** log `epoch`, `stateRevision`, completed `tick` and
+  `acceptedTimeS` at each status publication. The kind is `start`, `advance`,
+  `paint`, `probe`, `reset`, `pause` or `resume`.
+- **Draws** log each `render()` call. A presented draw logs `drawSeq`, `epoch`,
+  `stateRevision`, `tick` and `tagged`. A draw that `render()` refused logs
+  `skipped`. The page reads the draw stamp only while logging is on.
+- **Inputs** log one row for each paint command: `inputId`, `segment`,
+  `domTimeStamp`, the queue acceptance time and the queue depth. A commit adds
+  `commitTick`, `commitMs` and `commitRevision`. A refused input logs
+  `rejected` with a reason. A command that Reset, an epoch change or an earlier
+  failed commit removes logs `discarded`. It never reports a commit.
+- **Controls** log the Resume, Pause, Reset and hidden-tab handlers when they
+  start. A Resume also arms one `tick60` row: the first publication in the same
+  epoch whose completed tick reaches the Resume tick plus 60. From the prepared
+  seed this is completed tick 60. Pause, Reset, a hidden tab, disabled logging
+  and an epoch change disarm it.
+
+`inputId` counts every `pointerdown` event on the page, from 1, after the
+recorder loads. A capture listener counts it before any other handler. Number
+the HID clicks the same way: count every click from the first one after page
+load, including control clicks. Send no other pointer input during a series.
+`clear()` does not restart the count.
+A drag keeps the `inputId` of its `pointerdown` for every segment. The Paint at
+cell button logs `inputId` 0.
+
+Each table holds 32,768 rows. When one table is full, the recorder sets
+`overflowed`, stops recording and freezes all rows. It never wraps. Export the
+log, then call `clear()` before `setLogging(true)` works again.
+
+The optical tag is the reflected Gray code of the low 32 bits of `drawSeq`.
+`drawSeq` starts at 1 and counts each presented draw. Reset does not restart
+it. Bit `i` is a square of 4 × 4 scene cells in row `i / 16` and column
+`i mod 16`. Bit 0 has its top left cell at scene cell `(408, 258)`, with the
+origin at the top left. The bits cover x 408 to 471 and y 258 to 265. A set bit
+is white and a clear bit is black. A black border one scene cell wide surrounds
+the bits. The tag is outside the brush regions. The scene draw call draws it in
+the same render pass.
+
 ## Check simulation quality
 
 Use commit `a08ee18b89718e79c5c1cb134f52b00df6e72251` as the baseline.

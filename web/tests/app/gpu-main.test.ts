@@ -26,6 +26,11 @@ let renderCalls = 0;
 let disposeCalls = 0;
 let freeCalls = 0;
 let reloadCalls = 0;
+let opticalTagCalls = 0;
+let drawStampCalls = 0;
+let qualificationLoads = 0;
+let qualificationInstalls = 0;
+let qualificationLoadsBeforePage = 0;
 let frameCallback: FrameRequestCallback | undefined;
 let settleStep: ((remaining: number) => void) | undefined;
 let rejectStep: ((reason: Error) => void) | undefined;
@@ -67,6 +72,13 @@ const scene: BrowserGpuSceneSession = {
   render: () => {
     renderCalls++;
     return true;
+  },
+  setOpticalTag: () => {
+    opticalTagCalls++;
+  },
+  drawStamp: () => {
+    drawStampCalls++;
+    return null;
   },
   resize: () => {},
   advance: () => {
@@ -211,6 +223,18 @@ beforeAll(async () => {
   mock.module("../../src/engine-client/wasm", () => ({
     initializeBrowserGpuScene: async () => scene,
   }));
+  // Another test file can load the real module first. Bun then runs this factory
+  // at registration, so the import check compares against this baseline.
+  mock.module("../../src/qualify/page", () => {
+    qualificationLoads++;
+    return {
+      installQualification: () => {
+        qualificationInstalls++;
+        throw new Error("The default GPU page must not install qualification");
+      },
+    };
+  });
+  qualificationLoadsBeforePage = qualificationLoads;
   await import("../../src/gpu-main");
   await Bun.sleep(0);
 });
@@ -470,4 +494,13 @@ test("reloads a freed scene on a back-forward cache restore", () => {
   dom.dispatchEvent(transition("pagehide", false));
   expect(disposeCalls).toBe(1);
   expect(freeCalls).toBe(1);
+});
+
+test("the default page loads no qualification recorder and calls no instrumentation", () => {
+  expect(renderCalls).toBeGreaterThan(1);
+  expect(qualificationLoads).toBe(qualificationLoadsBeforePage);
+  expect(qualificationInstalls).toBe(0);
+  expect("gpuQualification" in dom).toBe(false);
+  expect(opticalTagCalls).toBe(0);
+  expect(drawStampCalls).toBe(0);
 });

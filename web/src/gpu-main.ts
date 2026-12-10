@@ -10,6 +10,12 @@ import {
   initializeBrowserGpuScene,
 } from "./engine-client/wasm";
 import { errorReporting } from "./observability/init";
+import { qualificationConfig } from "./qualify/config";
+import type {
+  InputDiscard,
+  InputRejection,
+  QualificationRecorder,
+} from "./qualify/log";
 
 interface SceneStatus {
   epoch: number;
@@ -29,6 +35,8 @@ interface PaintCommand {
   brush: PaintBrush;
   /** DOM event time of the input that produced this command. */
   timeStamp: number;
+  /** Qualification input serial, or -1 when the command was not recorded. */
+  inputSerial: number;
 }
 
 /** Maximum number of paint commands that can wait for the next completed tick. */
@@ -74,6 +82,10 @@ let pendingResetEpoch: number | undefined;
 let scheduledFrame: number | undefined;
 /** Command transport only. The GPU scene owns all committed state. */
 const paintQueue: PaintCommand[] = [];
+/** Opt-in qualification recorder. Undefined unless the URL has `qualify=1`. */
+let qualification: QualificationRecorder | undefined;
+/** Page pointerdown ordinal of the current canvas stroke. Zero without qualification. */
+let strokeInputId = 0;
 
 function parseStatus(value: string): SceneStatus {
   const parsed: unknown = JSON.parse(value);
@@ -202,6 +214,32 @@ function refreshView(): void {
   }
 }
 
+/** Draws the scene. The qualification log reads the draw stamp only while it records. */
+function renderScene(target: BrowserGpuSceneSession): void {
+  const presented = target.render();
+  if (qualification?.recording) {
+    qualification.draw(presented, presented ? target.drawStamp() : null);
+  }
+}
+
+function rejectInput(
+  inputId: number,
+  segment: boolean,
+  timeStamp: number,
+  reason: InputRejection,
+): void {
+  if (qualification?.recording) {
+    qualification.inputRejected(inputId, segment, timeStamp, reason);
+  }
+}
+
+function discardInputs(commands: readonly PaintCommand[], reason: InputDiscard): void {
+  if (!qualification) return;
+  for (const command of commands) {
+    qualification.inputDiscarded(command.inputSerial, reason);
+  }
+}
+
 /**
  * Commits all waiting paint in input order at a completed outer tick.
  * Commands from an earlier epoch are discarded. A failure discards the rest.
@@ -227,8 +265,12 @@ function drainPaintQueue(): { committed: number; rejected: boolean } {
   const epoch = progress.epoch;
   let last: PaintCommand | undefined;
   let committed = 0;
-  for (const command of paintQueue.splice(0)) {
-    if (command.epoch !== epoch) continue;
+  const commands = paintQueue.splice(0);
+  for (const [index, command] of commands.entries()) {
+    if (command.epoch !== epoch) {
+      qualification?.inputDiscarded(command.inputSerial, "epoch");
+      continue;
+    }
     try {
       const { to, from, brush } = command;
       const status = from
@@ -242,9 +284,15 @@ function drainPaintQueue(): { committed: number; rejected: boolean } {
           )
         : currentScene.paint(to.x, to.y, brush.radius, brush.material);
       progress = parseStatus(status);
+      if (qualification) {
+        if (qualification.recording) qualification.publication("paint", progress);
+        qualification.inputCommitted(command.inputSerial, progress);
+      }
       last = command;
       committed += 1;
     } catch (error) {
+      qualification?.inputFailed(command.inputSerial);
+      discardInputs(commands.slice(index + 1), "failure");
       paintMessage.textContent = `Paint command failed: ${errorMessage(error)}`;
       pointerPaint.cancel();
       return { committed, rejected: true };
@@ -264,7 +312,7 @@ function commitPausedPaint(): boolean {
   if (running) return true;
   const { committed, rejected } = drainPaintQueue();
   if (committed > 0) {
-    scene?.render();
+    if (scene) renderScene(scene);
     refreshView();
   }
   return !rejected;
@@ -275,31 +323,61 @@ function submitPaint(
   to: PaintPoint,
   brush: PaintBrush,
   timeStamp: number,
+  inputId: number,
   from?: PaintPoint,
 ): boolean {
-  if (!progress) return false;
-  if (paintQueue.length >= PAINT_QUEUE_LIMIT) {
-    paintMessage.textContent = `Paint at cell ${to.x}, ${to.y} rejected. ${PAINT_QUEUE_LIMIT} commands already wait for the next GPU tick.`;
+  const segment = from !== undefined;
+  if (!progress) {
+    rejectInput(inputId, segment, timeStamp, "unavailable");
     return false;
   }
-  paintQueue.push({ epoch: progress.epoch, to, from, brush, timeStamp });
+  if (paintQueue.length >= PAINT_QUEUE_LIMIT) {
+    paintMessage.textContent = `Paint at cell ${to.x}, ${to.y} rejected. ${PAINT_QUEUE_LIMIT} commands already wait for the next GPU tick.`;
+    rejectInput(inputId, segment, timeStamp, "queueFull");
+    return false;
+  }
+  const inputSerial = qualification?.recording
+    ? qualification.inputAccepted(
+        inputId,
+        segment,
+        timeStamp,
+        progress.epoch,
+        paintQueue.length + 1,
+      )
+    : -1;
+  paintQueue.push({
+    epoch: progress.epoch,
+    to,
+    from,
+    brush,
+    timeStamp,
+    inputSerial,
+  });
   return commitPausedPaint();
 }
 
-function paintCell(x: number, y: number, timeStamp: number): PaintBrush | undefined {
+/** Paints one cell. `inputId` is the page pointerdown ordinal, or 0 for other inputs. */
+function paintCell(
+  x: number,
+  y: number,
+  timeStamp: number,
+  inputId: number,
+): PaintBrush | undefined {
   if (!paintAvailable()) {
     paintMessage.textContent = failed
       ? "Reset the scene before painting again."
       : "Wait for the current GPU operation before painting.";
+    rejectInput(inputId, false, timeStamp, "unavailable");
     return;
   }
   const material = paintMaterial.value;
   if (material !== "water" && material !== "air") {
     paintMessage.textContent = "Select water or air.";
+    rejectInput(inputId, false, timeStamp, "material");
     return;
   }
   const brush: PaintBrush = { radius: Number(paintRadius.value), material };
-  return submitPaint({ x, y }, brush, timeStamp) ? brush : undefined;
+  return submitPaint({ x, y }, brush, timeStamp, inputId) ? brush : undefined;
 }
 
 async function probeCell(x: number, y: number): Promise<void> {
@@ -325,6 +403,7 @@ async function probeCell(x: number, y: number): Promise<void> {
     };
     const settled = parseStatus(currentScene.status_json());
     progress = settled;
+    if (qualification?.recording) qualification.publication("probe", settled);
     if (
       sample.epoch !== settled.epoch ||
       sample.stateRevision !== settled.stateRevision
@@ -344,9 +423,10 @@ async function probeCell(x: number, y: number): Promise<void> {
     if (!disposed && scene === currentScene) {
       const previousEpoch = progress?.epoch;
       progress = parseStatus(currentScene.status_json());
+      if (qualification?.recording) qualification.publication("probe", progress);
       if (progress.epoch !== previousEpoch) {
         pendingResetEpoch = undefined;
-        currentScene.render();
+        renderScene(currentScene);
       }
       refreshView();
     }
@@ -401,6 +481,7 @@ async function advanceOnce(): Promise<void> {
 
   try {
     progress = parseStatus(currentScene.status_json());
+    if (qualification?.recording) qualification.publication("advance", progress);
     if (pendingResetEpoch !== undefined) {
       if (progress.resetPending || progress.epoch <= pendingResetEpoch) {
         throw new Error(`Scene reset did not complete. ${errorMessage(stepError)}`);
@@ -412,7 +493,7 @@ async function advanceOnce(): Promise<void> {
       return;
     }
     drainPaintQueue();
-    currentScene.render();
+    renderScene(currentScene);
     refreshView();
     scheduleStep();
   } catch (error) {
@@ -420,8 +501,13 @@ async function advanceOnce(): Promise<void> {
   }
 }
 
-pauseButton.addEventListener("click", () => {
+pauseButton.addEventListener("click", (event) => {
   running = !running;
+  if (qualification?.recording) {
+    const kind = running ? "resume" : "pause";
+    qualification.control(kind, event.timeStamp, progress);
+    if (progress) qualification.publication(kind, progress);
+  }
   if (running) {
     clearError();
   } else {
@@ -437,15 +523,21 @@ paintRadius.addEventListener("input", () => {
 
 const pointerPaint = bindGpuPaintPointer(canvas, {
   available: paintAvailable,
-  begin: ({ x, y }, timeStamp) => paintCell(x, y, timeStamp),
-  segment: (from, to, brush, timeStamp) => submitPaint(to, brush, timeStamp, from),
+  begin: ({ x, y }, timeStamp) => {
+    strokeInputId = qualification?.inputId ?? 0;
+    return paintCell(x, y, timeStamp, strokeInputId);
+  },
+  segment: (from, to, brush, timeStamp) =>
+    submitPaint(to, brush, timeStamp, strokeInputId, from),
+  refused: (timeStamp, reason) =>
+    rejectInput(qualification?.inputId ?? 0, false, timeStamp, reason),
 });
 
 paintAtButton.addEventListener("click", (event) => {
   if (!paintX.reportValidity() || !paintY.reportValidity()) {
     return;
   }
-  paintCell(Number(paintX.value), Number(paintY.value), event.timeStamp);
+  paintCell(Number(paintX.value), Number(paintY.value), event.timeStamp, 0);
 });
 
 probeAtButton.addEventListener("click", () => {
@@ -453,11 +545,14 @@ probeAtButton.addEventListener("click", () => {
   void probeCell(Number(paintX.value), Number(paintY.value));
 });
 
-document.addEventListener("visibilitychange", () => {
+document.addEventListener("visibilitychange", (event) => {
   if (!document.hidden) {
     refreshView();
     scheduleStep();
     return;
+  }
+  if (qualification?.recording) {
+    qualification.control("hidden", event.timeStamp, progress);
   }
   running = false;
   if (scheduledFrame !== undefined) {
@@ -468,8 +563,12 @@ document.addEventListener("visibilitychange", () => {
   refreshView();
 });
 
-resetButton.addEventListener("click", () => {
+resetButton.addEventListener("click", (event) => {
+  if (qualification?.recording) {
+    qualification.control("reset", event.timeStamp, progress);
+  }
   pointerPaint.cancel();
+  discardInputs(paintQueue, "reset");
   paintQueue.length = 0;
   if (!scene) {
     return;
@@ -479,9 +578,10 @@ resetButton.addEventListener("click", () => {
   clearError();
   try {
     progress = parseStatus(scene.reset());
+    if (qualification?.recording) qualification.publication("reset", progress);
     pendingResetEpoch = progress.resetPending ? previousEpoch : undefined;
     if (!progress.resetPending) {
-      scene.render();
+      renderScene(scene);
     }
     paintMessage.textContent = "Click or drag on the canvas to paint.";
     refreshView();
@@ -508,6 +608,11 @@ window.addEventListener("pageshow", (event) => {
 
 async function start(): Promise<void> {
   try {
+    const config = qualificationConfig(location.search);
+    // The recorder is a separate chunk. The default page never loads it.
+    const qualificationPage =
+      config && (await import("./qualify/page")).installQualification(config, canvas);
+    qualification = qualificationPage?.recorder;
     const initialized = await initializeBrowserGpuScene(canvas);
     if (disposed) {
       initialized.dispose();
@@ -515,10 +620,12 @@ async function start(): Promise<void> {
       return;
     }
     scene = initialized;
+    qualificationPage?.attach(scene);
     backend.value = scene.backend();
     progress = parseStatus(scene.status_json());
+    if (qualification?.recording) qualification.publication("start", progress);
     if (document.hidden) running = false;
-    scene.render();
+    renderScene(scene);
     refreshView();
     scheduleStep();
   } catch (error) {
