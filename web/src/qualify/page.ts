@@ -4,6 +4,8 @@ import { QualificationRecorder, type RecorderSnapshot } from "./log";
 
 /** Rows per record table. A 5 s run at 120 Hz uses about 600 draw rows. */
 const RECORD_CAPACITY = 32_768;
+/** Bounds retained presses when the browser does not deliver a release or click. */
+const CONTROL_PRESS_LIMIT = 32;
 
 // Vite replaces these public values at build time. Bun tests have no Vite environment.
 const env = typeof import.meta.env?.DEV === "boolean" ? import.meta.env : undefined;
@@ -42,6 +44,8 @@ export interface QualificationApi {
 
 export interface QualificationPage {
   recorder: QualificationRecorder;
+  /** Consumes the pointerdown ordinal of a trusted control click, if matched. */
+  controlInputId(event: MouseEvent): number | undefined;
   /** Connects the scene and applies the requested tag before its first draw. */
   attach(scene: BrowserGpuSceneSession): void;
 }
@@ -58,14 +62,54 @@ function requireBoolean(enabled: unknown, name: string): asserts enabled is bool
 export function installQualification(
   config: QualificationConfig,
   canvas: HTMLCanvasElement,
+  controlButtons: readonly HTMLButtonElement[],
 ): QualificationPage {
   const recorder = new QualificationRecorder(RECORD_CAPACITY, config.log);
   let scene: BrowserGpuSceneSession | undefined;
   let tag = config.tag;
 
-  window.addEventListener("pointerdown", () => recorder.pointerdown(), {
-    capture: true,
-  });
+  const presses = new Map<number, { button: HTMLButtonElement; inputId: number }>();
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      recorder.pointerdown();
+      if (!event.isTrusted) return;
+      presses.delete(event.pointerId);
+      const target = event.target;
+      if (event.button !== 0 || !(target instanceof window.Node)) return;
+      const button = controlButtons.find((control) => control.contains(target));
+      if (!button) return;
+      if (presses.size === CONTROL_PRESS_LIMIT) {
+        const oldest = presses.keys().next();
+        if (!oldest.done) presses.delete(oldest.value);
+      }
+      presses.set(event.pointerId, { button, inputId: recorder.inputId });
+    },
+    { capture: true },
+  );
+  window.addEventListener(
+    "pointerup",
+    (event) => {
+      if (!event.isTrusted) return;
+      const press = presses.get(event.pointerId);
+      const target = event.target;
+      if (
+        press &&
+        (!(target instanceof window.Node) || !press.button.contains(target))
+      ) {
+        presses.delete(event.pointerId);
+      }
+    },
+    { capture: true },
+  );
+  window.addEventListener(
+    "pointercancel",
+    (event) => {
+      if (event.isTrusted) presses.delete(event.pointerId);
+    },
+    { capture: true },
+  );
+  window.addEventListener("blur", () => presses.clear());
 
   const api: QualificationApi = {
     snapshot() {
@@ -121,6 +165,18 @@ export function installQualification(
 
   return {
     recorder,
+    controlInputId(event) {
+      if (
+        !event.isTrusted ||
+        !(event instanceof window.PointerEvent) ||
+        event.detail === 0
+      ) {
+        return;
+      }
+      const press = presses.get(event.pointerId);
+      presses.delete(event.pointerId);
+      if (press && press.button === event.currentTarget) return press.inputId;
+    },
     attach(attached) {
       scene = attached;
       if (tag) attached.setOpticalTag(true);

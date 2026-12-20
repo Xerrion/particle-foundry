@@ -47,17 +47,64 @@ defines the URL switches and the log records.
 
 1. Run `mise run preview`. It builds the production application and the WASM
    runtime and serves `web/dist/` on port 4173.
-2. Open `http://localhost:4173/gpu.html?qualify=1&log=1` in the headed test
-   Chrome. Add `&tag=1` for runs that need the optical tag.
-3. Reload the page before each series, so that the first HID click gets
-   `inputId` 1. Send no other pointer input after the reload.
-4. Between runs, switch the paired controls in the DevTools console with
-   `gpuQualification.setTag(true)` or `false`, and
-   `gpuQualification.setLogging(true)` or `false`. Close DevTools during
-   timed intervals.
-5. After each run, run `copy(JSON.stringify(gpuQualification.snapshot()))`
-   and save the clipboard as `browser-log.json` in the new run directory.
-   Reject the run if `overflowed` is true. Then run `gpuQualification.clear()`.
+2. Open `http://localhost:4173/gpu.html?qualify=1&tag=1&log=1` in the headed
+   test Chrome. Reload before each series so the first HID click gets
+   `inputId` 1. Wait for the scene to load before that click. Use the HID
+   device for all page clicks, including setup and controls.
+3. For each run, warm up and wait for Pause to finish. Run
+   `gpuQualification.clear()` before Reset and seeding. Enable detailed
+   logging for seeding so the export includes the seed command. Use the
+   cell-center click from the [protocol](p1-m3-e08-qualification.md#baseline-and-warm-up).
+4. Set the switches before Resume. For scored short runs, use `false` in
+   both `gpuQualification.setTag(false)` and `gpuQualification.setLogging(false)`.
+   For each overhead pair, use `true` for both switches in one run and
+   `false` for both in the other. Use `true` for both during active and
+   control runs. Close DevTools during every timed interval.
+5. After the run, pause if needed and wait for the open tick to finish. Run
+   `copy(JSON.stringify(gpuQualification.snapshot()))` in DevTools. Save the
+   clipboard as `browser-log.json` in the new run directory. Keep the export
+   even if the run fails. Reject it if `overflowed` is true or `failures` is
+   nonempty. For scored paint and control events, join `inputs` and `controls`
+   to the HID log by `inputId`.
+
+Use `throughput.tick60MonoMs - throughput.resumeMonoMs` for each short wall
+duration, including both arms of the overhead pairs. Require a nonnull pair
+from the run's seeded epoch with `resumeTick: 0` and `tick60: 60`. Use the off
+duration as the denominator for each absolute paired percentage change.
+
+## macOS M5 headed Chrome smoke
+
+Run this functional check on an Apple M5-family Mac. It exercises the
+production preview with hardware WebGPU. It does not replace the frozen
+[Windows qualification](p1-m3-e08-qualification.md) or score performance.
+
+1. Run `mise run preview`. Use headed Google Chrome on the Mac. Before
+   navigation, use the Chrome DevTools Protocol command
+   `Page.addScriptToEvaluateOnNewDocument` to observe the initial
+   `navigator.gpu.requestAdapter()` result. Follow the
+   [browser benchmark's adapter observer](../../web/benchmarks/gpu-browser.ts).
+   Record the returned `GPUAdapter.info` without changing the adapter or
+   request options.
+2. Open `http://localhost:4173/gpu.html?qualify=1&tag=1&log=1` in the
+   foreground. Use the printed preview port if it differs. Require
+   `BrowserWebGpu` in `gpuQualification.snapshot().scene.backend` and Apple
+   hardware with `isFallbackAdapter: false` from the page's actual request.
+   Record the macOS and Chrome builds, Mac chip, revision and build identity
+   in a fresh directory under `artifacts/validation/macos-smoke/`.
+3. While the status is **Simulating**, click the canvas above the default
+   pool with the radius-4 Water brush. Check for visible Water at the brush
+   location and later tick progress. Check that the input row records the
+   mapped Water command and a commit in the current epoch. Capture the scene
+   with the black-and-white tag visible near the lower-right corner.
+4. Click **Reset scene** without reloading. Check for the default seed and
+   a higher epoch. Export the same page's browser log. The first `presented`
+   draw in the new epoch must have `tagged: true` and `tick: 0`. Its `drawSeq`
+   must exceed that of the last presented draw in the old epoch. No subsequent
+   presented draw may return to the old epoch.
+5. Save the browser log, adapter evidence and screenshots before and after
+   Reset in the run directory. Fail the check on a terminal step or draw
+   failure, recorder overflow or visible preview error. If you cannot
+   identify the hardware adapter, report the check as unverified.
 
 ## Transport activity measurements
 

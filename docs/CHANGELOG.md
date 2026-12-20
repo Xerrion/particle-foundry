@@ -12,9 +12,9 @@ The default page loads no recorder and makes no tag or draw-stamp call.
 The [qualification protocol](validation/p1-m3-e08-qualification.md#instrumentation-switches)
 describes the records, the input numbering and the overflow rule. The
 [runbook](validation/gpu-benchmark-runbooks.md#gpu-preview-qualification-page)
-lists the steps. For [XER-98](https://linear.app/xerrion/issue/XER-98), no
-measured run exists yet. This change claims no real time, displayed FPS or
-input latency result.
+lists the steps. This change claims no scored
+[XER-98](https://linear.app/xerrion/issue/XER-98) result for real time,
+displayed FPS or input latency.
 
 ## 10 December 2026: accept GPU preview paint while the scene runs
 

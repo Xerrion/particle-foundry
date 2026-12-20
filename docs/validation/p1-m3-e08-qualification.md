@@ -5,7 +5,9 @@
 workload in the experimental `/gpu.html` scene at 480 × 270 and 1×.
 The [shared gameplay target](../plans/fluid-gpu-redesign/plan.md#final-gameplay-target-clarified-on-13-october-2026)
 defines full-sandbox acceptance. The [E08 evidence](p1-m3-e08.md) records
-executed runs. This protocol records test conditions and limits.
+executed runs. This protocol applies to the Windows qualification series.
+The [macOS M5 smoke check](gpu-benchmark-runbooks.md#macos-m5-headed-chrome-smoke)
+does not count toward qualification.
 
 ## Baseline and warm-up
 
@@ -36,8 +38,9 @@ mapped through the actual canvas bounds for all pointer inputs.
 1. **Short throughput, three runs.** Resume from the prepared seed and record
    the monotonic wall interval from the Resume handler to publication of
    completed tick 60. Use the normal preview scheduler and rendering path.
-   Record only start and accepted-progress times. Disable optical frame tags,
-   profiling, trace capture and checkpoint readback inside the timed interval.
+   Use the [throughput endpoints](#instrumentation-switches) with optical tags
+   and detailed logging off. Keep profiling, trace capture and checkpoint
+   readback outside the timed interval.
    Each run must accept at least one model second per wall second.
 2. **Active interaction, three runs.** Start from the same prepared seed and
    measure one continuous five-wall-second interval from the Resume handler.
@@ -58,9 +61,9 @@ mapped through the actual canvas bounds for all pointer inputs.
 Use the elapsed wall window and the accepted state stamps from the live scene.
 Log `epoch`, `stateRevision`, completed tick and `acceptedTimeS` at publication.
 For threshold crossings, use the actual publication time and account for clock
-uncertainty. Any step failure, lost paint command or hidden tab fails the
-applicable run. A capture fault invalidates a run. Keep its artifacts and reason
-before repeating it.
+uncertainty. Any terminal step or draw failure, lost paint command or hidden
+tab fails the applicable run. A capture fault invalidates a run. Keep its
+artifacts and reason before repeating it.
 
 The [current preview](../../web/src/gpu-main.ts) accepts Water brush input from
 real pointer events while the simulation advances. A bounded queue holds at most
@@ -69,7 +72,7 @@ commits queued commands in input order after the next completed outer tick.
 The Rust owner refuses paint inside an outer tick. Reset discards commands from
 the old epoch. Pause finishes the open outer tick before it stops the clock.
 A paused click at a completed tick still commits at once, so it can seed the
-fixture. The measured active run is still pending. No active gate result exists.
+fixture.
 
 ## Measure the physical display
 
@@ -77,10 +80,12 @@ Use an external camera with a verified timebase at 240 samples per second or
 faster. Capture the canvas and an LED synchronized to the physical input switch.
 Use a constant exposure and retain original frame timestamps. Drive the clicks
 through a physical USB HID device. Record the input time and use the same event
-ID for the browser log. Flash the LED with timestamped timer pulses before
-and after the series. Map the camera samples to the input timer with those
-pulses. Use timestamped round trips to map the browser monotonic clock to the
-same timer. Record both clock bounds and their drift.
+ID in the browser log. Match paint and control clicks by `inputId`, using the
+[page pointerdown ordinal](#instrumentation-switches). Flash the LED with
+timestamped timer pulses before and after the series. Map the camera samples
+to the input timer with those pulses. Use timestamped round trips to map the
+browser monotonic clock to the same timer. Record both clock bounds and their
+drift.
 
 Put a sequence tag in the same canvas draw as each rendered scene frame.
 The tag must identify the committed epoch and revision through the draw log.
@@ -99,7 +104,8 @@ minimum and maximum counts consistent with the boundary samples. Divide these
 by the longest and shortest possible observation windows, respectively.
 Keep the full five-second window. Apply the 50 ms stall cap to the initial
 and final gaps as well as the gaps between displayed frames. Run three paired
-short controls with the tag and added logging enabled and disabled. If the
+short controls with both the tag and detailed logging on for one run and both
+off for the other. Use the same `throughput` endpoints in both runs. If the
 median absolute paired change in wall duration exceeds 2%, revise the capture
 setup and repeat calibration before scoring.
 
@@ -108,6 +114,8 @@ Compare those pixels to the immediately preceding scene frame and match the
 change to the accepted command. Use the visible Pause or Resume state and the
 first reset seed for controls. Measure command latency from the input event's
 DOM timestamp to published command acceptance on the browser monotonic clock.
+For paint, use `commitMs - domTimeStamp`, not the queue acceptance time.
+For controls, use the `domTimeStamp` from the matched control row.
 This interval includes delay before the handler runs. Measure visible latency
 from the physical switch event to the first changed pixels. A render submission,
 animation callback, command acknowledgment and paint-message update are
@@ -136,53 +144,77 @@ The [qualification recorder](../../web/src/qualify/) is opt-in. Without
 `qualify=1` in the URL, `/gpu.html` behaves as before: it loads no recorder
 chunk, installs no `window.gpuQualification` and makes no `drawStamp` or
 `setOpticalTag` call. The [runbook](gpu-benchmark-runbooks.md#gpu-preview-qualification-page)
-lists the steps. No measured result from this instrumentation exists yet.
+lists the steps.
 
-| Parameter   | Effect                                                         |
-| ----------- | -------------------------------------------------------------- |
-| `qualify=1` | Loads the recorder and installs `window.gpuQualification`      |
-| `tag=1`     | Draws the optical frame tag from the first frame               |
-| `log=1`     | Records from page start; without it, recording starts disabled |
+| Parameter   | Effect                                                    |
+| ----------- | --------------------------------------------------------- |
+| `qualify=1` | Loads the recorder and installs `window.gpuQualification` |
+| `tag=1`     | Draws the optical frame tag from the first frame          |
+| `log=1`     | Enables detailed logging from page start                  |
 
 Each parameter accepts `0` or `1`. Any other value stops the page with an error.
+Without `log=1`, detailed logging starts off.
 `gpuQualification.setTag(enabled)` and `gpuQualification.setLogging(enabled)`
-switch the tag and the log separately without a reload, for the paired controls.
+switch the tag and detailed logging separately without a reload.
 A tag change takes effect at the next draw. `snapshot()` returns the log as
 plain JSON with `capacity`, `overflowed`, `startedAtMonoMs`, `timeOrigin`,
-build identity, adapter and display details. `clear()` empties the log.
+build identity, adapter and display details. `clear()` empties the rows and
+removes the pending and completed throughput timing. It does not change the
+logging switch or restart the pointerdown ordinal.
 
-The [recorder](../../web/src/qualify/log.ts) keeps four tables. All times are
-`performance.now()` milliseconds. `domTimeStamp` is the DOM `event.timeStamp`
-on the same clock.
+The [recorder](../../web/src/qualify/log.ts) exports two fields independently
+of detailed logging. All monotonic timestamps are in milliseconds on the
+`performance.now()` clock. `domTimeStamp` is the DOM `event.timeStamp` on
+the same clock.
+
+- **`throughput`** holds the latest completed Resume-to-tick-60 pair since
+  `clear()`, or `null` if there is none. Its fields are `resumeMonoMs`,
+  `tick60MonoMs`, `epoch`, `resumeTick` and `tick60`. Each Resume starts a
+  new attempt. The endpoint is the first successful `advance` publication
+  in the same epoch that reaches `resumeTick + 60`. Pause, Reset, a hidden tab,
+  an epoch change or a terminal failure cancels a pending attempt. Switching
+  detailed logging does not cancel it. A completed pair can still be present
+  if a failure occurs after it.
+- **`failures`** lists terminal step and draw failures. Each row has `monoMs`,
+  `kind` (`step` or `draw`) and `detail`, limited to 1024 UTF-16 code units.
+  A skipped draw and an expected stale advance rejection due to Reset are not
+  terminal failures. Reject a run with any terminal failure even if its other
+  records meet the limits.
+
+The four detailed tables are:
 
 - **Publications** log `epoch`, `stateRevision`, completed `tick` and
   `acceptedTimeS` at each status publication. The kind is `start`, `advance`,
   `paint`, `probe`, `reset`, `pause` or `resume`.
-- **Draws** log each `render()` call. A presented draw logs `drawSeq`, `epoch`,
-  `stateRevision`, `tick` and `tagged`. A draw that `render()` refused logs
-  `skipped`. The page reads the draw stamp only while logging is on.
+- **Draws** log the result of each completed `render()` call. A `presented`
+  draw logs `drawSeq`, `epoch`, `stateRevision`, `tick` and `tagged`. A draw
+  that `render()` declined logs `skipped`. A presented draw with no stamp
+  logs `unstamped`. The page reads draw stamps only during detailed logging.
 - **Inputs** log one row for each paint command: `inputId`, `segment`,
-  `domTimeStamp`, the queue acceptance time and the queue depth. A commit adds
-  `commitTick`, `commitMs` and `commitRevision`. A refused input logs
-  `rejected` with a reason. A command that Reset, an epoch change or an earlier
-  failed commit removes logs `discarded`. It never reports a commit.
-- **Controls** log the Resume, Pause, Reset and hidden-tab handlers when they
-  start. A Resume also arms one `tick60` row: the first publication in the same
-  epoch whose completed tick reaches the Resume tick plus 60. From the prepared
-  seed this is completed tick 60. Pause, Reset, a hidden tab, disabled logging
-  and an epoch change disarm it.
+  `domTimeStamp`, `acceptedMs` and `queueDepth`. The `command` object copies
+  the queued cell `x` and `y`, `radius`, `material` (`water` or `air`) and,
+  for a drag segment, `from: {x, y}`. A prequeue refusal has `command: null`.
+  A commit adds `commitTick`, `commitMs` and `commitRevision`. A refused input
+  or a failed commit logs `rejected` with a reason. Reset, an epoch change or
+  an earlier failed commit can remove a queued command. That command logs
+  `discarded` and has no commit.
+- **Controls** log the Resume, Pause, Reset and hidden-tab handlers when
+  they start. A pointer-triggered control logs the `inputId` of the triggering
+  `pointerdown`. A keyboard activation or other control without a matching
+  pointerdown logs `inputId: null`.
 
 `inputId` counts every `pointerdown` event on the page, from 1, after the
-recorder loads. A capture listener counts it before any other handler. Number
-the HID clicks the same way: count every click from the first one after page
-load, including control clicks. Send no other pointer input during a series.
-`clear()` does not restart the count.
-A drag keeps the `inputId` of its `pointerdown` for every segment. The Paint at
-cell button logs `inputId` 0.
+recorder loads, even when detailed logging is off. Number the HID clicks the
+same way, starting with the first click after page load. Count setup clicks
+and clicks on Pause, Resume and Reset. Send no other pointer input to the
+page during a series. A drag keeps the `inputId` of its `pointerdown` for every
+segment. The Paint at cell button logs `inputId` 0 for its paint command.
 
-Each table holds 32,768 rows. When one table is full, the recorder sets
-`overflowed`, stops recording and freezes all rows. It never wraps. Export the
-log, then call `clear()` before `setLogging(true)` works again.
+Each detailed table and the failure list hold up to `capacity` rows (32,768).
+If a table runs out of rows, the recorder sets `overflowed` and freezes the
+detailed tables. Throughput timing continues. Failure capture continues until
+the failure list is full. No table wraps. Reject an overflowed run and retain
+its export. Call `clear()` before you enable detailed logging again.
 
 The optical tag is the reflected Gray code of the low 32 bits of `drawSeq`.
 `drawSeq` starts at 1 and counts each presented draw. Reset does not restart
@@ -202,12 +234,15 @@ of 16. Freeze the candidate settings before measurement. Retain the `1e-5`
 cell-volume closure gate, the 0.5 transport CFL limit, the donor budgets and the
 transaction checks in the [E08 acceptance contract](../plans/fluid-gpu-redesign/plan.md#candidate-error-budgets-on-7-october-2026).
 
-Commit fixture paint commands between completed outer ticks. Replay the
-recorded commands on both builds in the same order at the same completed ticks.
-Use the reference scene's direct paint operation between tick calls for this
-offline comparison. Compare fields at tick 60 in short replays and tick 300
-in active replays. Also compare the fields at each active run's final captured
-tick if it differs from 300.
+Replay the `committed` input rows from the measured epoch, including the seed
+at tick 0. Use the recorded `command`, not the scheduled HID coordinates.
+Apply each command on both builds at its `commitTick` in original row order.
+Use the direct point or stroke operation between ticks. A stroke starts at
+`from` and ends at `(x, y)`. Check the committed command against the planned
+fixture before scoring. A replay of a mismapped command does not fix a run.
+Compare fields at tick 60 in short replays and tick 300 in active replays.
+Also compare the fields at each active run's final captured tick if it differs
+from 300.
 
 After the wall window, stop at the first idle, completed-tick boundary. Capture
 the committed state with its stamp. Match that stamp and field payload to the

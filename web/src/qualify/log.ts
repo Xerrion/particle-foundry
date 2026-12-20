@@ -19,11 +19,11 @@ const PUBLICATION_KINDS = [
 ] as const;
 export type PublicationKind = (typeof PUBLICATION_KINDS)[number];
 
-const CONTROL_KINDS = ["resume", "pause", "reset", "hidden", "tick60"] as const;
-/** Controls that a page handler records. The recorder writes `tick60` itself. */
-export type ControlKind = Exclude<(typeof CONTROL_KINDS)[number], "tick60">;
+const CONTROL_KINDS = ["resume", "pause", "reset", "hidden"] as const;
+export type ControlKind = (typeof CONTROL_KINDS)[number];
 
 const DRAW_OUTCOMES = ["presented", "skipped", "unstamped"] as const;
+const INPUT_MATERIALS = ["water", "air"] as const;
 const INPUT_OUTCOMES = ["queued", "committed", "rejected", "discarded"] as const;
 const INPUT_REASONS = [
   "unavailable",
@@ -48,6 +48,9 @@ export type InputDiscard = "epoch" | "reset" | "failure";
 /** Completed ticks after Resume that end the short-throughput interval. */
 const THROUGHPUT_TICKS = 60;
 
+/** Maximum number of UTF-16 code units kept per failure detail. */
+const FAILURE_DETAIL_LIMIT = 1024;
+
 function codes<T extends string>(names: readonly T[]): Record<T, number> {
   return Object.fromEntries(names.map((name, code) => [name, code])) as Record<
     T,
@@ -58,6 +61,7 @@ function codes<T extends string>(names: readonly T[]): Record<T, number> {
 const PUBLICATION = codes(PUBLICATION_KINDS);
 const CONTROL = codes(CONTROL_KINDS);
 const DRAW = codes(DRAW_OUTCOMES);
+const MATERIAL = codes(INPUT_MATERIALS);
 const OUTCOME = codes(INPUT_OUTCOMES);
 const REASON = codes(INPUT_REASONS);
 
@@ -101,6 +105,14 @@ export interface DrawRecord {
   tagged: boolean | null;
 }
 
+export interface InputCommand {
+  x: number;
+  y: number;
+  from?: { x: number; y: number };
+  radius: number;
+  material: (typeof INPUT_MATERIALS)[number];
+}
+
 export interface InputRecord {
   inputId: number;
   segment: boolean;
@@ -110,6 +122,7 @@ export interface InputRecord {
   epoch: number | null;
   acceptedMs: number | null;
   queueDepth: number | null;
+  command: InputCommand | null;
   commitTick: number | null;
   commitMs: number | null;
   commitRevision: number | null;
@@ -118,14 +131,27 @@ export interface InputRecord {
 
 export interface ControlRecord {
   monoMs: number;
-  kind: (typeof CONTROL_KINDS)[number];
-  domTimeStamp: number | null;
+  kind: ControlKind;
+  domTimeStamp: number;
+  inputId: number | null;
   epoch: number | null;
   stateRevision: number | null;
   tick: number | null;
   acceptedTimeS: number | null;
-  resumeMonoMs: number | null;
-  resumeTick: number | null;
+}
+
+export interface ThroughputRecord {
+  resumeMonoMs: number;
+  tick60MonoMs: number;
+  epoch: number;
+  resumeTick: number;
+  tick60: number;
+}
+
+export interface FailureRecord {
+  monoMs: number;
+  kind: "step" | "draw";
+  detail: string;
 }
 
 export interface RecorderSnapshot {
@@ -138,12 +164,14 @@ export interface RecorderSnapshot {
   draws: DrawRecord[];
   inputs: InputRecord[];
   controls: ControlRecord[];
+  throughput: ThroughputRecord | null;
+  failures: FailureRecord[];
 }
 
 /**
- * Records qualification timing in preallocated typed columns.
- * Each table holds `capacity` rows. When any table is full the recorder sets
- * `overflowed`, stops recording and freezes every row until `clear()`.
+ * Keeps detail rows in preallocated typed columns. Each table holds `capacity` rows.
+ * An overflow freezes detail rows until `clear()`. Throughput timing and the
+ * bounded failure log work independently of detailed recording.
  * All times are `performance.now()` milliseconds.
  */
 export class QualificationRecorder {
@@ -169,6 +197,12 @@ export class QualificationRecorder {
     | "epoch"
     | "acceptedMs"
     | "queueDepth"
+    | "x"
+    | "y"
+    | "fromX"
+    | "fromY"
+    | "radius"
+    | "material"
     | "commitTick"
     | "commitRevision"
     | "endMs"
@@ -177,19 +211,19 @@ export class QualificationRecorder {
     | "monoMs"
     | "kind"
     | "domTimeStamp"
+    | "inputId"
     | "epoch"
     | "stateRevision"
     | "tick"
     | "acceptedTimeS"
-    | "resumeMonoMs"
-    | "resumeTick"
   >;
+  private readonly failures: FailureRecord[] = [];
   /** Input serial of row 0. Serials stay unique across `clear()`. */
   private serialBase = 0;
-  private throughputEpoch = Number.NaN;
-  private throughputTarget = Number.NaN;
-  private throughputResumeMs = Number.NaN;
-  private throughputResumeTick = Number.NaN;
+  private throughputEpoch: number | null = null;
+  private throughputResumeMs = 0;
+  private throughputResumeTick = 0;
+  private throughput: ThroughputRecord | null = null;
 
   constructor(
     readonly capacity: number,
@@ -217,6 +251,12 @@ export class QualificationRecorder {
         "epoch",
         "acceptedMs",
         "queueDepth",
+        "x",
+        "y",
+        "fromX",
+        "fromY",
+        "radius",
+        "material",
         "commitTick",
         "commitRevision",
         "endMs",
@@ -228,24 +268,22 @@ export class QualificationRecorder {
         "monoMs",
         "kind",
         "domTimeStamp",
+        "inputId",
         "epoch",
         "stateRevision",
         "tick",
         "acceptedTimeS",
-        "resumeMonoMs",
-        "resumeTick",
       ],
       capacity,
     );
   }
 
-  /** Enables or disables new records. A full recorder needs `clear()` first. */
+  /** Enables or disables detail rows. Clear the log after an overflow before enabling. */
   setRecording(enabled: boolean): void {
     if (enabled && this.overflowed) {
       throw new Error("The qualification log is full. Export it, then call clear().");
     }
     this.recording = enabled;
-    if (!enabled) this.disarmThroughput();
   }
 
   /** Drops all rows and restarts the clock origin. The pointerdown ordinal continues. */
@@ -255,9 +293,11 @@ export class QualificationRecorder {
     this.draws.length = 0;
     this.inputs.length = 0;
     this.controls.length = 0;
+    this.failures.length = 0;
     this.overflowed = false;
     this.startedAtMonoMs = performance.now();
     this.disarmThroughput();
+    this.throughput = null;
   }
 
   /** Counts one page pointerdown. It runs whether or not recording is on. */
@@ -265,24 +305,37 @@ export class QualificationRecorder {
     this.inputId += 1;
   }
 
+  /** Successful advances can end the throughput interval even without detail rows. */
   publication(kind: PublicationKind, stamp: StateStamp): void {
+    let tick60MonoMs: number | undefined;
+    if (this.throughputEpoch !== null) {
+      if (stamp.epoch !== this.throughputEpoch) {
+        this.disarmThroughput();
+      } else if (
+        kind === "advance" &&
+        stamp.tick >= this.throughputResumeTick + THROUGHPUT_TICKS
+      ) {
+        tick60MonoMs = performance.now();
+        this.throughput = {
+          resumeMonoMs: this.throughputResumeMs,
+          tick60MonoMs,
+          epoch: stamp.epoch,
+          resumeTick: this.throughputResumeTick,
+          tick60: stamp.tick,
+        };
+        this.disarmThroughput();
+      }
+    }
+
     const row = this.reserve(this.publications);
     if (row < 0) return;
-    const monoMs = performance.now();
     const column = this.publications.column;
-    column.monoMs[row] = monoMs;
+    column.monoMs[row] = tick60MonoMs ?? performance.now();
     column.kind[row] = PUBLICATION[kind];
     column.epoch[row] = stamp.epoch;
     column.stateRevision[row] = stamp.stateRevision;
     column.tick[row] = stamp.tick;
     column.acceptedTimeS[row] = stamp.acceptedTimeS;
-    if (Number.isNaN(this.throughputTarget)) return;
-    if (stamp.epoch !== this.throughputEpoch) {
-      this.disarmThroughput();
-    } else if (stamp.tick >= this.throughputTarget) {
-      this.writeControl(CONTROL.tick60, monoMs, Number.NaN, stamp);
-      this.disarmThroughput();
-    }
   }
 
   /** Records one `render()` result. `stamp` is the scene's stamp after a presented draw. */
@@ -319,6 +372,7 @@ export class QualificationRecorder {
     domTimeStamp: number,
     epoch: number,
     queueDepth: number,
+    command: InputCommand,
   ): number {
     const row = this.reserve(this.inputs);
     if (row < 0) return -1;
@@ -327,6 +381,12 @@ export class QualificationRecorder {
     column.epoch[row] = epoch;
     column.acceptedMs[row] = performance.now();
     column.queueDepth[row] = queueDepth;
+    column.x[row] = command.x;
+    column.y[row] = command.y;
+    column.fromX[row] = command.from?.x ?? Number.NaN;
+    column.fromY[row] = command.from?.y ?? Number.NaN;
+    column.radius[row] = command.radius;
+    column.material[row] = MATERIAL[command.material];
     return this.serialBase + row;
   }
 
@@ -383,24 +443,48 @@ export class QualificationRecorder {
     this.inputs.column.reason[row] = REASON[reason];
   }
 
-  /**
-   * Records a control handler. Resume arms the throughput record: the first
-   * publication in the same epoch whose completed tick reaches the Resume tick
-   * plus 60. Pause, Reset, Hidden and an epoch change disarm it.
-   */
+  /** Resume starts a new timing attempt. Other controls cancel the current attempt. */
   control(
     kind: ControlKind,
     domTimeStamp: number,
     stamp: StateStamp | undefined,
+    inputId?: number,
   ): void {
-    const monoMs = performance.now();
-    if (!this.writeControl(CONTROL[kind], monoMs, domTimeStamp, stamp)) return;
+    let resumeMonoMs: number | undefined;
+    if (kind === "resume" && stamp) {
+      resumeMonoMs = performance.now();
+      this.throughputEpoch = stamp.epoch;
+      this.throughputResumeMs = resumeMonoMs;
+      this.throughputResumeTick = stamp.tick;
+    } else {
+      this.disarmThroughput();
+    }
+
+    const row = this.reserve(this.controls);
+    if (row < 0) return;
+    const column = this.controls.column;
+    column.monoMs[row] = resumeMonoMs ?? performance.now();
+    column.kind[row] = CONTROL[kind];
+    column.domTimeStamp[row] = domTimeStamp;
+    column.inputId[row] = inputId ?? Number.NaN;
+    column.epoch[row] = stamp?.epoch ?? Number.NaN;
+    column.stateRevision[row] = stamp?.stateRevision ?? Number.NaN;
+    column.tick[row] = stamp?.tick ?? Number.NaN;
+    column.acceptedTimeS[row] = stamp?.acceptedTimeS ?? Number.NaN;
+  }
+
+  /** Records a terminal failure even without detail rows and cancels pending timing. */
+  failure(kind: FailureRecord["kind"], detail: string): void {
     this.disarmThroughput();
-    if (kind !== "resume" || !stamp) return;
-    this.throughputEpoch = stamp.epoch;
-    this.throughputTarget = stamp.tick + THROUGHPUT_TICKS;
-    this.throughputResumeMs = monoMs;
-    this.throughputResumeTick = stamp.tick;
+    if (this.failures.length === this.capacity) {
+      this.markOverflow();
+      return;
+    }
+    this.failures.push({
+      monoMs: performance.now(),
+      kind,
+      detail: detail.slice(0, FAILURE_DETAIL_LIMIT),
+    });
   }
 
   snapshot(): RecorderSnapshot {
@@ -440,6 +524,21 @@ export class QualificationRecorder {
         ] as InputRecord["outcome"];
         const committed = outcome === "committed";
         const reason = value(inputs.reason, row);
+        const acceptedMs = value(inputs.acceptedMs, row);
+        let command: InputCommand | null = null;
+        if (acceptedMs !== null) {
+          command = {
+            x: inputs.x[row] as number,
+            y: inputs.y[row] as number,
+            radius: inputs.radius[row] as number,
+            material: INPUT_MATERIALS[
+              inputs.material[row] as number
+            ] as InputCommand["material"],
+          };
+          const fromX = value(inputs.fromX, row);
+          if (fromX !== null)
+            command.from = { x: fromX, y: inputs.fromY[row] as number };
+        }
         return {
           inputId: inputs.inputId[row] as number,
           segment: inputs.segment[row] === 1,
@@ -447,8 +546,9 @@ export class QualificationRecorder {
           outcome,
           reason: reason === null ? null : (INPUT_REASONS[reason] ?? null),
           epoch: value(inputs.epoch, row),
-          acceptedMs: value(inputs.acceptedMs, row),
+          acceptedMs,
           queueDepth: value(inputs.queueDepth, row),
+          command,
           commitTick: committed ? value(inputs.commitTick, row) : null,
           commitMs: committed ? value(inputs.endMs, row) : null,
           commitRevision: committed ? value(inputs.commitRevision, row) : null,
@@ -457,15 +557,16 @@ export class QualificationRecorder {
       }),
       controls: this.controls.rows((row) => ({
         monoMs: controls.monoMs[row] as number,
-        kind: CONTROL_KINDS[controls.kind[row] as number] as ControlRecord["kind"],
-        domTimeStamp: value(controls.domTimeStamp, row),
+        kind: CONTROL_KINDS[controls.kind[row] as number] as ControlKind,
+        domTimeStamp: controls.domTimeStamp[row] as number,
+        inputId: value(controls.inputId, row),
         epoch: value(controls.epoch, row),
         stateRevision: value(controls.stateRevision, row),
         tick: value(controls.tick, row),
         acceptedTimeS: value(controls.acceptedTimeS, row),
-        resumeMonoMs: value(controls.resumeMonoMs, row),
-        resumeTick: value(controls.resumeTick, row),
       })),
+      throughput: this.throughput && { ...this.throughput },
+      failures: this.failures.map((entry) => ({ ...entry })),
     };
   }
 
@@ -473,14 +574,17 @@ export class QualificationRecorder {
   private reserve(table: Table<string>): number {
     if (!this.recording) return -1;
     if (table.length === this.capacity) {
-      this.overflowed = true;
-      this.recording = false;
-      this.disarmThroughput();
+      this.markOverflow();
       return -1;
     }
     const row = table.length;
     table.length += 1;
     return row;
+  }
+
+  private markOverflow(): void {
+    this.overflowed = true;
+    this.recording = false;
   }
 
   /** Returns the row of a still queued command, or -1. A full recorder stays frozen. */
@@ -509,32 +613,7 @@ export class QualificationRecorder {
     column.endMs[row] = Number.NaN;
   }
 
-  private writeControl(
-    kind: number,
-    monoMs: number,
-    domTimeStamp: number,
-    stamp: StateStamp | undefined,
-  ): boolean {
-    const row = this.reserve(this.controls);
-    if (row < 0) return false;
-    const column = this.controls.column;
-    const tick60 = kind === CONTROL.tick60;
-    column.monoMs[row] = monoMs;
-    column.kind[row] = kind;
-    column.domTimeStamp[row] = domTimeStamp;
-    column.epoch[row] = stamp?.epoch ?? Number.NaN;
-    column.stateRevision[row] = stamp?.stateRevision ?? Number.NaN;
-    column.tick[row] = stamp?.tick ?? Number.NaN;
-    column.acceptedTimeS[row] = stamp?.acceptedTimeS ?? Number.NaN;
-    column.resumeMonoMs[row] = tick60 ? this.throughputResumeMs : Number.NaN;
-    column.resumeTick[row] = tick60 ? this.throughputResumeTick : Number.NaN;
-    return true;
-  }
-
   private disarmThroughput(): void {
-    this.throughputEpoch = Number.NaN;
-    this.throughputTarget = Number.NaN;
-    this.throughputResumeMs = Number.NaN;
-    this.throughputResumeTick = Number.NaN;
+    this.throughputEpoch = null;
   }
 }

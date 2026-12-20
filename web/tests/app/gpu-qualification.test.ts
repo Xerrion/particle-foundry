@@ -28,10 +28,14 @@ let tagOn = false;
 let drawSeq = 0;
 let lastStamp: DrawStamp | null = null;
 let skipNextDraw = false;
+let nextDrawError: Error | undefined;
 let drawStampCalls = 0;
 const tagCalls: boolean[] = [];
+const initialRender = Promise.withResolvers<void>();
 let frameCallback: FrameRequestCallback | undefined;
 let settleStep: ((remaining: number) => void) | undefined;
+let rejectStep: ((reason: Error) => void) | undefined;
+let stepSettled: Promise<void> | undefined;
 
 function status(): string {
   return JSON.stringify({
@@ -66,6 +70,12 @@ const scene: BrowserGpuSceneSession = {
   disable_pressure_diagnostics: () => {},
   take_pressure_diagnostics_json: () => "{}",
   render: () => {
+    if (nextDrawError) {
+      const error = nextDrawError;
+      nextDrawError = undefined;
+      lastStamp = null;
+      throw error;
+    }
     if (skipNextDraw) {
       skipNextDraw = false;
       lastStamp = null;
@@ -79,6 +89,7 @@ const scene: BrowserGpuSceneSession = {
       tick: sceneTick,
       tagged: tagOn,
     };
+    initialRender.resolve();
     return true;
   },
   setOpticalTag: (enabled) => {
@@ -93,6 +104,11 @@ const scene: BrowserGpuSceneSession = {
   advance: () => {
     stepInFlight = true;
     const { promise, resolve, reject } = Promise.withResolvers<string>();
+    // Continue the test after the page handles the fulfilled or rejected batch.
+    stepSettled = promise.then(
+      () => {},
+      () => {},
+    );
     settleStep = (remaining) => {
       stepInFlight = false;
       if (resetPending) {
@@ -105,6 +121,13 @@ const scene: BrowserGpuSceneSession = {
       remainingOuterS = remaining;
       if (remaining === 0) sceneTick++;
       resolve(status());
+    };
+    rejectStep = (reason) => {
+      stepInFlight = false;
+      // A rejected batch can leave earlier work from that batch committed.
+      remainingOuterS = 0.5 / 60;
+      stateRevision++;
+      reject(reason);
     };
     return promise;
   },
@@ -156,6 +179,25 @@ function click(x: number, y: number): void {
   pointer("pointerup", x, y);
 }
 
+/** Happy DOM has no native input dispatch. Supply trust only on the emulated UA events. */
+function controlEvent(
+  target: Element,
+  type: string,
+  pointerId: number,
+  { trusted = true, detail = 0 } = {},
+): void {
+  const event = new dom.PointerEvent(type, {
+    bubbles: true,
+    detail,
+    pointerId,
+    pointerType: pointerId === -1 ? "" : "mouse",
+    button: 0,
+    isPrimary: true,
+  });
+  if (trusted) Object.defineProperty(event, "isTrusted", { value: true });
+  target.dispatchEvent(event as unknown as PointerEvent);
+}
+
 function api(): QualificationApi {
   const installed: unknown = Reflect.get(dom, "gpuQualification");
   if (typeof installed !== "object" || installed === null) {
@@ -186,7 +228,7 @@ async function step(remaining = 0): Promise<void> {
   frameCallback?.(0);
   expect(stepInFlight).toBe(true);
   settleStep?.(remaining);
-  await Bun.sleep(0);
+  await stepSettled;
 }
 
 beforeAll(async () => {
@@ -225,7 +267,7 @@ beforeAll(async () => {
   mock.module("../../src/qualify/page", () => realPage);
   const qualifiedEntryUrl = "../../src/gpu-main.ts?qualify";
   await import(qualifiedEntryUrl);
-  await Bun.sleep(0);
+  await initialRender.promise;
 });
 
 afterAll(() => {
@@ -275,13 +317,29 @@ test("URL switches start tag and logging, and each switches alone", () => {
   expect(second.draws).toEqual([expect.objectContaining({ tagged: false })]);
 });
 
-test("a paint input commits at the next completed tick and a refused one is rejected", async () => {
+test("queued brush commands keep their actual cells and frozen brush through commit", async () => {
   prepare();
   const epoch = sceneEpoch;
+  const material = element<HTMLSelectElement>("#gpuPaintMaterial");
+  const radius = element<HTMLInputElement>("#gpuPaintRadius");
+  material.value = "air";
+  radius.value = "7";
   resume();
   frameCallback?.(0);
   const firstId = snapshot().pointerdowns + 1;
-  click(100, 80);
+  pointer("pointerdown", 100, 80);
+  material.value = "water";
+  radius.value = "12";
+  pointer("pointermove", 150, 85);
+  pointer("pointerup", 150, 85);
+  const cell = { x: 100, y: 80, radius: 7, material: "air" };
+  const segment = {
+    x: 150,
+    y: 85,
+    from: { x: 100, y: 80 },
+    radius: 7,
+    material: "air",
+  };
   const queued = snapshot().inputs;
   expect(queued).toEqual([
     expect.objectContaining({
@@ -291,19 +349,39 @@ test("a paint input commits at the next completed tick and a refused one is reje
       epoch,
       queueDepth: 1,
       commitTick: null,
+      command: cell,
+    }),
+    expect.objectContaining({
+      inputId: firstId,
+      segment: true,
+      outcome: "queued",
+      epoch,
+      queueDepth: 2,
+      commitTick: null,
+      command: segment,
     }),
   ]);
   settleStep?.(0);
-  await Bun.sleep(0);
+  await stepSettled;
 
-  const [committed] = snapshot().inputs;
-  expect(committed).toMatchObject({
-    inputId: firstId,
-    outcome: "committed",
-    commitTick: 1,
-    commitRevision: stateRevision,
-  });
-  expect(committed?.commitMs).toBeGreaterThanOrEqual(committed?.acceptedMs ?? Infinity);
+  const committed = snapshot().inputs;
+  expect(committed).toEqual([
+    expect.objectContaining({
+      outcome: "committed",
+      commitTick: 1,
+      commitRevision: stateRevision - 1,
+      command: cell,
+    }),
+    expect.objectContaining({
+      outcome: "committed",
+      commitTick: 1,
+      commitRevision: stateRevision,
+      command: segment,
+    }),
+  ]);
+  expect(committed[0]?.commitMs).toBeGreaterThanOrEqual(
+    committed[0]?.acceptedMs ?? Infinity,
+  );
   expect(snapshot().publications).toContainEqual(
     expect.objectContaining({ kind: "paint", epoch, tick: 1 }),
   );
@@ -320,12 +398,13 @@ test("a paint input commits at the next completed tick and a refused one is reje
   });
   const log = snapshot();
   expect(log.controls.map((control) => control.kind)).toContain("hidden");
-  expect(log.inputs[1]).toMatchObject({
+  expect(log.inputs[2]).toMatchObject({
     inputId: firstId + 1,
     outcome: "rejected",
     reason: "unavailable",
     acceptedMs: null,
     commitTick: null,
+    command: null,
   });
 });
 
@@ -341,7 +420,7 @@ test("reset starts a new epoch, keeps draw numbers rising and never commits old 
   expect(resetPending).toBe(true);
   click(120, 80);
   settleStep?.(0);
-  await Bun.sleep(0);
+  await stepSettled;
   const newEpoch = sceneEpoch;
   expect(newEpoch).toBe(oldEpoch + 1);
 
@@ -352,6 +431,8 @@ test("reset starts a new epoch, keeps draw numbers rising and never commits old 
   element<HTMLButtonElement>("#gpuPause").click();
 
   const log = snapshot();
+  expect(log.failures).toEqual([]);
+  expect(log.throughput).toBeNull();
   const strokeInputs = log.inputs.filter((input) => input.inputId === strokeId);
   expect(
     strokeInputs.map((input) => [input.segment, input.outcome, input.reason]),
@@ -392,38 +473,158 @@ test("reset starts a new epoch, keeps draw numbers rising and never commits old 
   });
 });
 
-test("the 60-tick throughput record appears once per Resume", async () => {
-  prepare();
-  const epoch = sceneEpoch;
-  resume();
-  for (let tick = 1; tick <= 75; tick++) await step();
-  let records = snapshot().controls.filter((control) => control.kind === "tick60");
-  expect(records).toEqual([
-    expect.objectContaining({
-      epoch,
-      tick: 60,
+test("the same Resume-to-tick-60 endpoints work with detailed logging off or on", async () => {
+  for (const logging of [false, true]) {
+    api().setLogging(logging);
+    prepare();
+    const stampReads = drawStampCalls;
+    const beforeResume = performance.now();
+    resume();
+    const afterResume = performance.now();
+    for (let tick = 1; tick < 60; tick++) await step();
+    expect(snapshot().throughput).toBeNull();
+    const beforeTick60 = performance.now();
+    await step();
+    const afterTick60 = performance.now();
+
+    const log = snapshot();
+    const pair = log.throughput;
+    if (!pair) throw new Error("Missing Resume-to-tick-60 result");
+    expect(pair).toMatchObject({
+      epoch: sceneEpoch,
       resumeTick: 0,
-      domTimeStamp: null,
-    }),
-  ]);
-  const resumedAt = snapshot().controls.find((control) => control.kind === "resume");
-  expect(records[0]?.resumeMonoMs).toBe(resumedAt?.monoMs ?? Number.NaN);
+      tick60: 60,
+    });
+    expect(pair.resumeMonoMs).toBeGreaterThanOrEqual(beforeResume);
+    expect(pair.resumeMonoMs).toBeLessThanOrEqual(afterResume);
+    expect(pair.tick60MonoMs).toBeGreaterThanOrEqual(beforeTick60);
+    expect(pair.tick60MonoMs).toBeLessThanOrEqual(afterTick60);
+    if (logging) {
+      expect(log.controls).toEqual([
+        expect.objectContaining({ kind: "resume", monoMs: pair.resumeMonoMs }),
+      ]);
+      expect(log.publications.at(-1)).toMatchObject({
+        kind: "advance",
+        tick: 60,
+        monoMs: pair.tick60MonoMs,
+      });
+    } else {
+      expect(log.controls).toEqual([]);
+      expect(log.publications).toEqual([]);
+      expect(log.draws).toEqual([]);
+      expect(drawStampCalls).toBe(stampReads);
+    }
+    await step();
+    expect(snapshot().throughput).toEqual(pair);
+  }
 
   element<HTMLButtonElement>("#gpuPause").click();
   resume();
-  for (let tick = 1; tick <= 61; tick++) await step();
-  element<HTMLButtonElement>("#gpuPause").click();
-  records = snapshot().controls.filter((control) => control.kind === "tick60");
-  expect(records.map((record) => [record.resumeTick, record.tick])).toEqual([
-    [0, 60],
-    [75, 135],
+  api().setLogging(false);
+  for (let tick = 0; tick < 60; tick++) await step();
+  expect(snapshot().throughput).toMatchObject({
+    epoch: sceneEpoch,
+    resumeTick: 61,
+    tick60: 121,
+  });
+  api().setLogging(true);
+});
+
+test("controls join their own HID pointerdown, not keyboard or synthetic activation", () => {
+  prepare();
+  const pause = element<HTMLButtonElement>("#gpuPause");
+  const reset = element<HTMLButtonElement>("#gpuReset");
+  const resumeId = snapshot().pointerdowns + 1;
+  controlEvent(pause, "pointerdown", 21);
+  controlEvent(reset, "pointerdown", 22);
+  controlEvent(pause, "pointerup", 21);
+  controlEvent(pause, "click", 21, { detail: 1 });
+
+  controlEvent(reset, "click", 22, { trusted: false, detail: 1 });
+  controlEvent(reset, "pointerup", 22);
+  controlEvent(reset, "click", 22, { detail: 1 });
+
+  const pauseId = snapshot().pointerdowns + 1;
+  controlEvent(pause, "pointerdown", 21);
+  controlEvent(pause, "pointerup", 21);
+  controlEvent(pause, "click", 21, { detail: 1 });
+
+  controlEvent(pause, "click", -1);
+  controlEvent(reset, "pointerdown", 22);
+  controlEvent(pause, "click", 22, { detail: 1 });
+
+  expect(snapshot().controls.map(({ kind, inputId }) => [kind, inputId])).toEqual([
+    ["resume", resumeId],
+    ["reset", null],
+    ["reset", resumeId + 1],
+    ["pause", pauseId],
+    ["resume", null],
+    ["pause", null],
   ]);
+});
+
+test("a failed batch reports its error instead of publishing its partial progress", async () => {
+  for (const logging of [false, true]) {
+    api().setLogging(logging);
+    prepare();
+    resume();
+    await step();
+    frameCallback?.(0);
+    expect(stepInFlight).toBe(true);
+    const beforeFailure = performance.now();
+    rejectStep?.(new Error("GPU batch rejected after partial work"));
+    await stepSettled;
+
+    const log = snapshot();
+    expect(log.failures).toEqual([
+      expect.objectContaining({
+        kind: "step",
+        detail: "GPU batch rejected after partial work",
+      }),
+    ]);
+    expect(log.failures[0]?.monoMs).toBeGreaterThanOrEqual(beforeFailure);
+    expect(log.throughput).toBeNull();
+    expect(
+      log.publications.filter(({ kind }) => kind === "advance").map(({ tick }) => tick),
+    ).toEqual(logging ? [1] : []);
+    expect(element<HTMLParagraphElement>("#gpuError").textContent).toContain(
+      "GPU batch rejected after partial work",
+    );
+  }
+});
+
+test("a skipped render is not a failure, but a thrown render is exported and propagated", async () => {
+  for (const logging of [false, true]) {
+    api().setLogging(logging);
+    prepare();
+    resume();
+    skipNextDraw = true;
+    await step();
+    expect(snapshot().failures).toEqual([]);
+
+    nextDrawError = new Error("GPU canvas surface lost");
+    const beforeFailure = performance.now();
+    await step();
+    const log = snapshot();
+    expect(log.failures).toEqual([
+      expect.objectContaining({
+        kind: "draw",
+        detail: "GPU canvas surface lost",
+      }),
+    ]);
+    expect(log.failures[0]?.monoMs).toBeGreaterThanOrEqual(beforeFailure);
+    expect(log.draws.map(({ outcome }) => outcome)).toEqual(logging ? ["skipped"] : []);
+    expect(element<HTMLParagraphElement>("#gpuError").textContent).toContain(
+      "GPU canvas surface lost",
+    );
+  }
 });
 
 test("a full recorder stops writing and stays frozen until clear", () => {
   const recorder = new QualificationRecorder(2, true);
   const stamp = { epoch: 1, tick: 0, stateRevision: 0, acceptedTimeS: 0 };
-  const serial = recorder.inputAccepted(1, false, 10, 1, 1);
+  const command = { x: 20, y: 30, radius: 4, material: "water" } as const;
+  const serial = recorder.inputAccepted(1, false, 10, 1, 1, command);
   recorder.publication("start", stamp);
   recorder.publication("advance", { ...stamp, tick: 1 });
   expect(recorder.overflowed).toBe(false);
@@ -447,7 +648,7 @@ test("a full recorder stops writing and stays frozen until clear", () => {
 
   recorder.clear();
   recorder.setRecording(true);
-  const next = recorder.inputAccepted(2, false, 20, 1, 1);
+  const next = recorder.inputAccepted(2, false, 20, 1, 1, command);
   recorder.inputCommitted(serial, { ...stamp, tick: 3 });
   expect(recorder.snapshot().inputs).toEqual([
     expect.objectContaining({ inputId: 2, outcome: "queued" }),

@@ -16,6 +16,7 @@ import type {
   InputRejection,
   QualificationRecorder,
 } from "./qualify/log";
+import type { QualificationPage } from "./qualify/page";
 
 interface SceneStatus {
   epoch: number;
@@ -33,8 +34,6 @@ interface PaintCommand {
   to: PaintPoint;
   from?: PaintPoint;
   brush: PaintBrush;
-  /** DOM event time of the input that produced this command. */
-  timeStamp: number;
   /** Qualification input serial, or -1 when the command was not recorded. */
   inputSerial: number;
 }
@@ -77,13 +76,13 @@ let activeStep = false;
 let activeProbe = false;
 let failed = false;
 let disposed = false;
-let revision = 0;
 let pendingResetEpoch: number | undefined;
 let scheduledFrame: number | undefined;
 /** Command transport only. The GPU scene owns all committed state. */
 const paintQueue: PaintCommand[] = [];
 /** Opt-in qualification recorder. Undefined unless the URL has `qualify=1`. */
 let qualification: QualificationRecorder | undefined;
+let controlInputId: QualificationPage["controlInputId"] | undefined;
 /** Page pointerdown ordinal of the current canvas stroke. Zero without qualification. */
 let strokeInputId = 0;
 
@@ -216,9 +215,14 @@ function refreshView(): void {
 
 /** Draws the scene. The qualification log reads the draw stamp only while it records. */
 function renderScene(target: BrowserGpuSceneSession): void {
-  const presented = target.render();
-  if (qualification?.recording) {
-    qualification.draw(presented, presented ? target.drawStamp() : null);
+  try {
+    const presented = target.render();
+    if (qualification?.recording) {
+      qualification.draw(presented, presented ? target.drawStamp() : null);
+    }
+  } catch (error) {
+    qualification?.failure("draw", errorMessage(error));
+    throw error;
   }
 }
 
@@ -343,6 +347,13 @@ function submitPaint(
         timeStamp,
         progress.epoch,
         paintQueue.length + 1,
+        {
+          x: to.x,
+          y: to.y,
+          from,
+          radius: brush.radius,
+          material: brush.material,
+        },
       )
     : -1;
   paintQueue.push({
@@ -350,7 +361,6 @@ function submitPaint(
     to,
     from,
     brush,
-    timeStamp,
     inputSerial,
   });
   return commitPausedPaint();
@@ -465,7 +475,6 @@ async function advanceOnce(): Promise<void> {
     return;
   }
   activeStep = true;
-  const stepRevision = revision;
   let stepError: unknown;
   let stepFailed = false;
   try {
@@ -479,19 +488,38 @@ async function advanceOnce(): Promise<void> {
     return;
   }
 
+  const resetEpoch = pendingResetEpoch;
   try {
     progress = parseStatus(currentScene.status_json());
-    if (qualification?.recording) qualification.publication("advance", progress);
-    if (pendingResetEpoch !== undefined) {
-      if (progress.resetPending || progress.epoch <= pendingResetEpoch) {
-        throw new Error(`Scene reset did not complete. ${errorMessage(stepError)}`);
-      }
-      pendingResetEpoch = undefined;
+    if (
+      resetEpoch !== undefined &&
+      (progress.resetPending || progress.epoch <= resetEpoch)
+    ) {
+      throw new Error(`Scene reset did not complete. ${errorMessage(stepError)}`);
     }
-    if (stepFailed && stepRevision === revision) {
+  } catch (error) {
+    qualification?.failure("step", errorMessage(error));
+    showError("GPU preview failed.", error);
+    return;
+  }
+  pendingResetEpoch = undefined;
+  if (stepFailed) {
+    const detail = errorMessage(stepError);
+    if (
+      resetEpoch === undefined ||
+      detail !== "GPU browser scene reset during advance"
+    ) {
+      qualification?.failure("step", detail);
       showError("GPU step failed.", stepError);
       return;
     }
+  }
+
+  try {
+    qualification?.publication(
+      resetEpoch === undefined ? "advance" : "reset",
+      progress,
+    );
     drainPaintQueue();
     renderScene(currentScene);
     refreshView();
@@ -503,10 +531,10 @@ async function advanceOnce(): Promise<void> {
 
 pauseButton.addEventListener("click", (event) => {
   running = !running;
-  if (qualification?.recording) {
+  if (qualification) {
     const kind = running ? "resume" : "pause";
-    qualification.control(kind, event.timeStamp, progress);
-    if (progress) qualification.publication(kind, progress);
+    qualification.control(kind, event.timeStamp, progress, controlInputId?.(event));
+    if (qualification.recording && progress) qualification.publication(kind, progress);
   }
   if (running) {
     clearError();
@@ -551,9 +579,7 @@ document.addEventListener("visibilitychange", (event) => {
     scheduleStep();
     return;
   }
-  if (qualification?.recording) {
-    qualification.control("hidden", event.timeStamp, progress);
-  }
+  qualification?.control("hidden", event.timeStamp, progress);
   running = false;
   if (scheduledFrame !== undefined) {
     cancelAnimationFrame(scheduledFrame);
@@ -564,21 +590,18 @@ document.addEventListener("visibilitychange", (event) => {
 });
 
 resetButton.addEventListener("click", (event) => {
-  if (qualification?.recording) {
-    qualification.control("reset", event.timeStamp, progress);
-  }
+  qualification?.control("reset", event.timeStamp, progress, controlInputId?.(event));
   pointerPaint.cancel();
   discardInputs(paintQueue, "reset");
   paintQueue.length = 0;
   if (!scene) {
     return;
   }
-  revision += 1;
   const previousEpoch = progress?.epoch;
   clearError();
   try {
     progress = parseStatus(scene.reset());
-    if (qualification?.recording) qualification.publication("reset", progress);
+    qualification?.publication("reset", progress);
     pendingResetEpoch = progress.resetPending ? previousEpoch : undefined;
     if (!progress.resetPending) {
       renderScene(scene);
@@ -611,8 +634,13 @@ async function start(): Promise<void> {
     const config = qualificationConfig(location.search);
     // The recorder is a separate chunk. The default page never loads it.
     const qualificationPage =
-      config && (await import("./qualify/page")).installQualification(config, canvas);
+      config &&
+      (await import("./qualify/page")).installQualification(config, canvas, [
+        pauseButton,
+        resetButton,
+      ]);
     qualification = qualificationPage?.recorder;
+    controlInputId = qualificationPage?.controlInputId;
     const initialized = await initializeBrowserGpuScene(canvas);
     if (disposed) {
       initialized.dispose();
