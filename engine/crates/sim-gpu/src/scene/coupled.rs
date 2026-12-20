@@ -41,7 +41,7 @@ use crate::{
         PressureDiagnostics, PressureError, PressureFields,
     },
     probe::{GpuCellProbe, ProbeSample, ProbeSource, ProbeStamp},
-    render::{RenderScene, RenderViewport, SceneRenderer},
+    render::{OpticalTag, RenderScene, RenderViewport, SceneRenderer},
     transport::{
         self, GpuTransportCandidate, GpuTransportInput, GpuTransportStage, GpuTransportStep,
     },

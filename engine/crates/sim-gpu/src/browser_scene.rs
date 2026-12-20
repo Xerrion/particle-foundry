@@ -4,7 +4,7 @@ use web_sys::HtmlCanvasElement;
 
 use crate::{
     GpuSurface,
-    render::{RenderViewport, SceneRenderer},
+    render::{OpticalTag, RenderViewport, SceneRenderer},
     scene::{GpuCoupledScene, GpuPaintMaterial, GpuTickOutcome, demo::m3_demo_scene},
 };
 
@@ -67,12 +67,30 @@ pub struct GpuBrowserProbe {
     pub progress: GpuBrowserProgress,
 }
 
+/// Identity of one presented browser draw and the committed state it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GpuBrowserDrawStamp {
+    /// Presented draws of this browser scene, starting at 1. Reset keeps counting.
+    pub draw_seq: u64,
+    /// Committed epoch drawn in this frame.
+    pub epoch: u64,
+    /// Committed state revision drawn in this frame.
+    pub state_revision: u64,
+    /// Completed outer ticks of the committed state drawn in this frame.
+    pub tick: u64,
+    /// Whether this frame carries the optical tag of `draw_seq`.
+    pub tagged: bool,
+}
+
 /// Experimental M3 browser scene with one GPU owner for simulation and display.
 /// This scene does not replace the live legacy sandbox.
 pub struct GpuBrowserScene {
     surface: GpuSurface,
     scene: GpuCoupledScene,
     renderer: SceneRenderer,
+    /// Presented draws since creation. Reset replaces only `scene`, so this
+    /// sequence never repeats on one canvas.
+    draw_seq: u64,
 }
 
 impl GpuBrowserScene {
@@ -85,6 +103,7 @@ impl GpuBrowserScene {
             surface,
             scene,
             renderer,
+            draw_seq: 0,
         })
     }
 
@@ -111,12 +130,19 @@ impl GpuBrowserScene {
         }
     }
 
-    /// Draws the selected committed generation. Returns false when no frame is available.
-    pub fn render(&mut self) -> Result<bool, String> {
+    /// Draws the selected committed generation and presents it.
+    /// Returns `None` when no frame is available. With `optical_tag`, the same
+    /// draw call also writes the Gray-coded tag of the returned draw sequence.
+    pub fn render(&mut self, optical_tag: bool) -> Result<Option<GpuBrowserDrawStamp>, String> {
         let target_size_px = self.surface.size();
         let Some(frame) = self.surface.acquire_frame()? else {
-            return Ok(false);
+            return Ok(None);
         };
+        let draw_seq = self
+            .draw_seq
+            .checked_add(1)
+            .ok_or("GPU browser draw counter exhausted")?;
+        let committed = self.scene.progress();
         let view = frame
             .texture()
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -125,9 +151,17 @@ impl GpuBrowserScene {
             &view,
             target_size_px,
             RenderViewport::full(self.scene.grid()),
+            optical_tag.then(|| OpticalTag::new(draw_seq)),
         )?;
         frame.present();
-        Ok(true)
+        self.draw_seq = draw_seq;
+        Ok(Some(GpuBrowserDrawStamp {
+            draw_seq,
+            epoch: committed.epoch,
+            state_revision: committed.state_revision,
+            tick: committed.tick,
+            tagged: optical_tag,
+        }))
     }
 
     /// Reconfigures the canvas backing dimensions after the current frame ends.

@@ -4,7 +4,17 @@ struct RenderParams {
     grid_target: vec4<u32>,
     visible_rect: vec4<f32>,
     phase_density_volume: vec4<f32>,
+    // x is 1 when the optical tag is drawn, y is its Gray-coded word and zw is
+    // the top left scene cell of its first bit. The tag is off when x is 0.
+    optical_tag: vec4<u32>,
 }
+
+// These match the OPTICAL_TAG constants in render.rs. Bit i is a square of
+// TAG_BIT_CELLS scene cells in row i / TAG_COLUMNS and column i % TAG_COLUMNS.
+// A black border one scene cell wide surrounds all bits.
+const TAG_BIT_CELLS: u32 = 4u;
+const TAG_COLUMNS: u32 = 16u;
+const TAG_ROWS: u32 = 2u;
 
 struct CellHeader {
     energy_j: f32,
@@ -32,6 +42,21 @@ fn fragment_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f3
     if (world.x < 0.0 || world.y < 0.0 ||
         world.x >= f32(params.grid_target.x) || world.y >= f32(params.grid_target.y)) {
         return vec4<f32>(4.0, 8.0, 12.0, 255.0) / 255.0;
+    }
+
+    if (params.optical_tag.x != 0u) {
+        // Shift by the border so cells left of or above the tag wrap to large
+        // unsigned values and fail the size test.
+        let tag_cell = vec2<u32>(floor(world)) + vec2<u32>(1u) - params.optical_tag.zw;
+        let tag_size = vec2<u32>(TAG_COLUMNS, TAG_ROWS) * TAG_BIT_CELLS + vec2<u32>(2u);
+        if (all(tag_cell < tag_size)) {
+            if (any(tag_cell == vec2<u32>(0u)) || any(tag_cell == tag_size - vec2<u32>(1u))) {
+                return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+            }
+            let bit_cell = (tag_cell - vec2<u32>(1u)) / TAG_BIT_CELLS;
+            let bit = (params.optical_tag.y >> (bit_cell.y * TAG_COLUMNS + bit_cell.x)) & 1u;
+            return vec4<f32>(vec3<f32>(f32(bit)), 1.0);
+        }
     }
 
     let cell = u32(floor(world.y)) * params.grid_target.x + u32(floor(world.x));

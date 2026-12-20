@@ -1,6 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
-use particle_sim_gpu::{GpuBrowserAdvance, GpuBrowserProbe, GpuBrowserProgress, GpuBrowserScene};
+use particle_sim_gpu::{
+    GpuBrowserAdvance, GpuBrowserDrawStamp, GpuBrowserProbe, GpuBrowserProgress, GpuBrowserScene,
+};
 use wasm_bindgen::prelude::*;
 
 struct State {
@@ -10,6 +12,9 @@ struct State {
     adapter_info_json: String,
     disposed: bool,
     reset_pending: bool,
+    optical_tag: bool,
+    /// Stamp of the frame presented by the latest `render` call, if it presented one.
+    last_draw: Option<GpuBrowserDrawStamp>,
 }
 
 /// Owns one experimental browser GPU scene and its canvas surface.
@@ -48,15 +53,44 @@ impl BrowserGpuScene {
 
     /// Renders only the latest committed generation. A busy owner leaves
     /// the previous canvas frame in place and reports false.
+    /// Every call replaces the draw stamp. Only a presented frame sets it.
     pub fn render(&self) -> Result<bool, JsValue> {
         let mut state = self.state.borrow_mut();
         if state.disposed {
             return Err(JsValue::from_str("GPU browser scene disposed"));
         }
-        match state.owner.as_mut() {
-            Some(owner) => owner.render().map_err(|error| JsValue::from_str(&error)),
-            None => Ok(false),
+        state.last_draw = None;
+        let optical_tag = state.optical_tag;
+        let Some(owner) = state.owner.as_mut() else {
+            return Ok(false);
+        };
+        let stamp = owner
+            .render(optical_tag)
+            .map_err(|error| JsValue::from_str(&error))?;
+        state.last_draw = stamp;
+        Ok(stamp.is_some())
+    }
+
+    /// Draws the optical frame tag in each following frame when enabled.
+    /// The flag survives reset and applies while an advance is in flight.
+    pub fn set_optical_tag(&self, enabled: bool) -> Result<(), JsValue> {
+        let mut state = self.state.borrow_mut();
+        if state.disposed {
+            return Err(JsValue::from_str("GPU browser scene disposed"));
         }
+        state.optical_tag = enabled;
+        Ok(())
+    }
+
+    /// Returns the stamp of the frame presented by the latest `render` call.
+    /// Returns nothing before the first presented frame or after a render
+    /// call that presented no frame.
+    pub fn draw_stamp(&self) -> Result<Option<String>, JsValue> {
+        let state = self.state.borrow();
+        if state.disposed {
+            return Err(JsValue::from_str("GPU browser scene disposed"));
+        }
+        Ok(state.last_draw.map(format_draw_stamp))
     }
 
     /// Resizes the canvas backing target. The caller can retry after an
@@ -387,6 +421,8 @@ pub async fn create_browser_gpu_scene(
             adapter_info_json,
             disposed: false,
             reset_pending: false,
+            optical_tag: false,
+            last_draw: None,
         })),
     })
 }
@@ -402,6 +438,13 @@ fn format_progress(progress: GpuBrowserProgress, busy: bool, reset_pending: bool
         progress.state_revision,
         busy,
         reset_pending,
+    )
+}
+
+fn format_draw_stamp(stamp: GpuBrowserDrawStamp) -> String {
+    format!(
+        "{{\"drawSeq\":{},\"epoch\":{},\"stateRevision\":{},\"tick\":{},\"tagged\":{}}}",
+        stamp.draw_seq, stamp.epoch, stamp.state_revision, stamp.tick, stamp.tagged,
     )
 }
 

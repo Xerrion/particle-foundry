@@ -21,7 +21,9 @@ pub mod viscosity;
 
 pub use abi::{GpuAbiReport, GpuCoreFieldPlan};
 #[cfg(target_arch = "wasm32")]
-pub use browser_scene::{GpuBrowserAdvance, GpuBrowserProbe, GpuBrowserProgress, GpuBrowserScene};
+pub use browser_scene::{
+    GpuBrowserAdvance, GpuBrowserDrawStamp, GpuBrowserProbe, GpuBrowserProgress, GpuBrowserScene,
+};
 pub use scene::GpuSceneValidationReport;
 #[cfg(target_arch = "wasm32")]
 pub use surface::{GpuFrame, GpuSurface};
