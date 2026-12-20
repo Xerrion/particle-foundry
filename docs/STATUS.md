@@ -9,19 +9,24 @@ P betyder fase, M betyder milepæl, og E betyder engineering-item.
 
 ## Aktuelt spor
 
+- [XER-64](https://linear.app/xerrion/issue/XER-64) er det valgte spor:
+  Få GPU-demoen til at simulere i realtid i browseren.
+  I [diagnosen på M5 Pro](validation/e08/2026-12-20-m5-pro-qualification-preflight.md)
+  tog ét forsøg 22,6121 sekunder for 60 ticks. De to andre nåede ikke 60 ticks inden tidsgrænsen.
 - M3 er den begrænsede GPU-scene i browseren. Manifesterne markerer E07 og E08 som valideret.
   Det dækker ikke målekravene til realtid, vist billedrate og respons i XER-98.
 - [XER-96](https://linear.app/xerrion/issue/XER-96) er Done. Den oprindelige måleprotokol blev lagt på
   `main` med [PR #37](https://github.com/Xerrion/particle-foundry/pull/37).
-- [XER-98](https://linear.app/xerrion/issue/XER-98) står som Done i Linear. Kvalificeringen på hardware
-  er endnu ikke dokumenteret. Den [reviderede måleprotokol](validation/p1-m3-e08-qualification.md)
-  kræver ikke Windows eller RTX. Resultater gælder kun for den målte kombination af værtsmaskine,
+- [XER-98](https://linear.app/xerrion/issue/XER-98) dækker slutkvalificeringen.
+  Den begynder først, når browseren opfylder realtidskravene i
+  [måleprotokollen](validation/p1-m3-e08-qualification.md).
+  Resultater gælder kun for det målte build og den registrerede kombination af værtsmaskine,
   GPU, browser og skærm.
 - GPU-demoen accepterer input fra Water-penslen, mens simuleringen kører
   ([PR #40](https://github.com/Xerrion/particle-foundry/pull/40)). Målefunktionerne er på `main`
   efter [PR #41](https://github.com/Xerrion/particle-foundry/pull/41).
-- [XER-64](https://linear.app/xerrion/issue/XER-64) og [XER-63](https://linear.app/xerrion/issue/XER-63) er In Progress.
-  De handler om realtid i GPU-scenen og om manglende trykkonvergens i en vedvarende browserscene.
+- [XER-63](https://linear.app/xerrion/issue/XER-63) er In Progress.
+  Sagen dækker trykstabilitet ved længere tids kørsel i browseren.
 - [XER-33](https://linear.app/xerrion/issue/XER-33) er In Progress. Den dækker E09: varme, termodynamik og faseskift.
   En [afgrænset Rust-reference](thermodynamics.md) findes. Hele E09 er ikke færdig.
 
@@ -31,10 +36,13 @@ angiver E09 som næste ufærdige engineering-item. E04 om elektriske kredsløb e
 
 ## Næste skridt
 
-Den fulde måleserie afventer et kalibreret eksternt højhastighedskamera og en fysisk USB HID-enhed
-med LED og tidslog. Klargør [måleudstyret](validation/gpu-benchmark-runbooks.md#equipment-readiness).
-Dokumentér, hvordan kameraets og browserens tidsstempler knyttes til inputenhedens ur.
-Kør derefter hele måleserien på M5 Pro.
+1. Arbejd først med XER-64. Kør [browserens måleserie](validation/gpu-benchmark-runbooks.md#stage-1-browser-simulation)
+   med GPU-demoens normale simulering og tegning. Hver af de tre korte kørsler skal nå 60 ticks på
+   højst ét sekund. Hver af de tre aktive kørsler skal nå mindst 300 ticks og fem sekunders godkendt
+   simuleringstid på fem sekunder. Bevar kravene til den fysiske simulering.
+2. Klargør først [måleudstyret](validation/gpu-benchmark-runbooks.md#equipment-readiness), når browseren
+   opfylder kravene. Slutkvalificeringen måler vist billedrate og fysisk inputrespons med et kalibreret
+   kamera og en synkroniseret fysisk USB HID-enhed.
 
 ## Slutmål
 

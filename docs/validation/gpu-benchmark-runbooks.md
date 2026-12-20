@@ -44,75 +44,95 @@ preview series or measures displayed FPS or physical input latency.
 
 ## GPU preview qualification page
 
-### Equipment readiness
-
-1. Prepare one host, hardware WebGPU adapter, stable headed browser with a
-   clean profile, and fixed-refresh display. Use the
-   [protocol's configuration requirements](p1-m3-e08-qualification.md#baseline-and-warm-up).
-   Check that the entire canvas and all controls fit at the required zoom.
-   Record the display's native and active modes, OS scaling, and browser
-   device pixel ratio. Keep the recorded configuration fixed across calibration,
-   candidate and reference runs. A configuration change requires fresh
-   calibration and a complete new series.
-2. Use an external camera with a verified timebase at 240 samples per second
-   or faster. Frame the canvas, optical tag, controls and input LED together.
-   Lock exposure and check that the tag is readable. Retain the original
-   frame timestamps.
-3. Use a physical USB HID device that can send the scheduled pointer clicks,
-   light the LED at the physical switch event, and log input times and IDs.
-   Check that the HID log counts every click on the page, including setup
-   and controls.
-4. Follow the [physical capture and calibration steps](p1-m3-e08-qualification.md#measure-the-physical-display).
-   Check that the camera resolves consecutive display scans. Use timestamped
-   LED pulses before and after the series and timestamped browser round trips
-   to align both clocks to the input timer. Retain the clock bounds and drift.
-
-If any required equipment is missing or calibration cannot meet the protocol,
-report the scored series as blocked. Keep smoke checks and uncalibrated runs
-separate and label them as diagnostics. Screenshots, screen recordings,
-browser timestamps and draw records cannot replace calibrated physical capture.
+Follow the [run order](p1-m3-e08-qualification.md#run-order-and-acceptance-windows).
+Start with the browser simulation series. Do not prepare optical equipment
+until that series passes.
 
 ### Preview and browser logs
 
-The [qualification protocol](p1-m3-e08-qualification.md#instrumentation-switches)
-defines the URL switches and the log records. Follow its
-[run order](p1-m3-e08-qualification.md#run-order-and-acceptance-windows) on the
-recorded configuration.
-
-1. Run `mise run preview`. It builds the production application and the WASM
+1. Run `mise run preview`. It builds the production application and WASM
    runtime and serves `web/dist/` on port 4173.
-2. In the clean browser profile, open
-   `http://localhost:4173/gpu.html?qualify=1&tag=1&log=1` in the foreground.
-   Use the printed preview port if it differs. Record the hardware adapter
-   and backend used by the page. Reload before each series so the first HID
-   click gets `inputId` 1. Wait for the scene to load before that click.
-   Use the HID device for all page clicks, including setup and controls.
-3. For each run, warm up and wait for Pause to finish. Run
-   `gpuQualification.clear()` before Reset and seeding. Enable detailed
-   logging for seeding so the export includes the seed command. Use the
-   cell-center click from the [protocol](p1-m3-e08-qualification.md#baseline-and-warm-up).
-4. Set the switches before Resume. For scored short runs, use `false` in
-   both `gpuQualification.setTag(false)` and `gpuQualification.setLogging(false)`.
-   For each overhead pair, use `true` for both switches in one run and
-   `false` for both in the other. Use `true` for both during active and
-   control runs. Close DevTools during every timed interval.
-5. After the run, pause if needed and wait for the open tick to finish. Run
-   `copy(JSON.stringify(gpuQualification.snapshot()))` in DevTools. Save the
-   clipboard as `browser-log.json` in the new run directory. Keep the export
-   even if the run fails. Reject it if `overflowed` is true or `failures` is
-   nonempty. For scored paint and control events, join `inputs` and `controls`
-   to the HID log by `inputId`.
+2. In a clean, headed browser profile, open
+   `http://localhost:4173/gpu.html?qualify=1&tag=0&log=0` in the foreground.
+   Use the printed preview port if it differs. Record the hardware WebGPU
+   adapter, backend and
+   [configuration](p1-m3-e08-qualification.md#baseline-and-warm-up).
+   Check that the entire canvas and all controls fit at 100% browser zoom.
+3. For each run, warm up and wait for Pause to finish. Call
+   `gpuQualification.clear()` before Reset and seeding. Call
+   `gpuQualification.setLogging(true)` to log the seed command. Apply the
+   [cell-center seed click](p1-m3-e08-qualification.md#baseline-and-warm-up).
+4. Set the [recorder switches](p1-m3-e08-qualification.md#instrumentation-switches)
+   before Resume. Close DevTools during timing. Keep profiling, log exports
+   and checkpoint readback outside the measured interval.
+5. After the run, pause if needed and wait for the open tick to finish. Export
+   `gpuQualification.snapshot()` through the automation session or run
+   `copy(JSON.stringify(gpuQualification.snapshot()))` in DevTools. Save it as
+   `browser-log.json` in the run directory, even if the run fails. Reject a
+   run with `overflowed: true` or a nonempty `failures` array.
 
-Use `throughput.tick60MonoMs - throughput.resumeMonoMs` for each short wall
-duration, including both arms of the overhead pairs. Require a nonnull pair
-from the run's seeded epoch with `resumeTick: 0` and `tick60: 60`. Use the off
-duration as the denominator for each absolute paired percentage change.
+### Stage 1: browser simulation
 
-Keep `browser-log.json` with the run manifest, raw optical and HID records,
-clock bounds, checkpoints and per-run gate results. Follow the protocol's
-[evidence requirements](p1-m3-e08-qualification.md#check-simulation-quality)
-and link the complete series from XER-98. Report results only for the
-configuration and build measured.
+1. Keep `gpuQualification.setTag(false)` for every run. Use the production
+   scheduler and rendering. Trusted browser pointer automation may send
+   clicks through the canvas and controls.
+2. For each of the three short runs, call `gpuQualification.setLogging(false)`
+   after seeding and before Resume. Score only the endpoint pair. Require
+   `throughput` from the seeded epoch with `resumeTick: 0` and `tick60: 60`.
+   Subtract `resumeMonoMs` from `tick60MonoMs`. Each duration must be at most
+   1000 ms.
+3. For each of the three active runs, keep detailed logging on. Start the
+   five-second window at the Resume row's `monoMs` in `controls`. Use the last
+   in-window `advance` row in `publications` to score completed ticks and
+   `acceptedTimeS`. Use `inputs` to check the scheduled click offsets,
+   coordinates and commits in that epoch. Compare each input's `domTimeStamp`
+   to the Resume handler's `monoMs` for the browser-side jitter check.
+4. Run the separate browser control and
+   [simulation quality checks](p1-m3-e08-qualification.md#check-simulation-quality).
+   Save the manifest, browser logs, checkpoints and per-run results. Link the
+   evidence from XER-64. Do not report displayed FPS or physical latency.
+
+### Equipment readiness
+
+Prepare Stage 2 equipment only after Stage 1 passes. Use the passing build
+and solver settings. Follow the protocol's
+[physical capture requirements](p1-m3-e08-qualification.md#measure-the-physical-display).
+
+1. Set one display to fixed 120 Hz. Disable HDR and variable refresh. Record
+   the active mode and keep the optical configuration fixed for the series.
+2. Frame the canvas, optical tag, controls and input LED with the external
+   camera. Lock exposure and retain the original frame timestamps.
+3. Use a physical USB HID device that sends the scheduled pointer clicks and
+   lights the LED at the physical switch event. Record times and IDs for all
+   clicks on the page, including setup and controls.
+4. Calibrate consecutive scan decoding. Align the camera and browser clocks
+   to the input timer with timestamped LED pulses and browser round trips.
+   Retain the clock bounds and drift. Recalibrate and repeat the Stage 2
+   series if its configuration changes.
+
+If equipment is missing or calibration cannot meet the protocol, report
+Stage 2 as blocked. Screenshots, screen recordings, browser timestamps and
+draw records cannot replace calibrated physical capture.
+
+### Stage 2: final qualification
+
+1. Repeat the preview setup for the optical configuration. Open
+   `http://localhost:4173/gpu.html?qualify=1&tag=1&log=1` for the optical
+   series. Reload before the series so the first HID click gets `inputId`
+   1. Wait for the scene to load before that click. Use the physical HID
+      device for every page click.
+2. Run the three overhead pairs. Use `setTag(true)` and `setLogging(true)`
+   on `gpuQualification` in one arm and `false` for both in the other.
+   Use the same short endpoint calculation as in Stage 1. Score each off
+   arm against the short limit. Use the off duration as the denominator
+   for each absolute paired percentage change.
+3. Run the active and control series with both switches on. Match `inputs`
+   and `controls` to the HID log by `inputId`. Score the
+   [physical and browser limits](p1-m3-e08-qualification.md#measure-the-physical-display)
+   on those runs, including the active simulation thresholds.
+4. Apply the simulation quality checks. Keep `browser-log.json` with the
+   manifest, raw camera and HID records, clock bounds, checkpoints and
+   per-run results. Link the series from XER-98.
 
 ## macOS M5 headed Chrome smoke
 
