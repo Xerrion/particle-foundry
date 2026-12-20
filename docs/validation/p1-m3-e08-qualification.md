@@ -5,26 +5,44 @@
 workload in the experimental `/gpu.html` scene at 480 × 270 and 1×.
 The [shared gameplay target](../plans/fluid-gpu-redesign/plan.md#final-gameplay-target-clarified-on-13-october-2026)
 defines full-sandbox acceptance. The [E08 evidence](p1-m3-e08.md) records
-executed runs. This protocol applies to the Windows qualification series.
-The [macOS M5 smoke check](gpu-benchmark-runbooks.md#macos-m5-headed-chrome-smoke)
-does not count toward qualification.
+executed runs. Each qualification result applies only to the recorded build
+and host, GPU, browser and display configuration.
+
+Full scored qualification requires the [physical capture and clock alignment](#measure-the-physical-display).
+If the calibrated external camera, physical USB HID with its synchronized LED,
+or clock alignment is unavailable, report qualification as blocked. Report
+smoke checks and uncalibrated measurements separately as diagnostics. They do
+not count toward qualification.
 
 ## Baseline and warm-up
 
-Use the Windows 11 build 26200 workstation with the discrete RTX 5070 Ti
-(PCI `10de:2c05`) from the [XER-97 comparison](p1-m3-e08.md#coarse-pressure-completion-batching-on-24-october-2026).
-Use headed Google Chrome Stable with a clean profile and the production build.
-Require a foreground tab and a hardware WebGPU adapter on the RTX.
-Use one 1920 × 1080 display at fixed 120 Hz, with variable refresh and HDR off.
-Set OS scaling and browser zoom to 100%. Keep the entire canvas and controls
-visible throughout each run.
+Use a headed browser on a stable release with a clean profile. Open the production
+build of `/gpu.html` in the foreground. Verify that the preview selects a hardware
+WebGPU adapter, not a software fallback. Use one display at a fixed 120 Hz.
+Disable HDR and variable refresh. Set browser zoom to 100%. Keep the entire
+canvas and controls visible throughout each run.
 
-Before calibration, lock the exact Windows revision, GPU driver, Chrome build,
-display model and mode, browser flags, input device, capture setup, and input
-schedule in the run manifest. Record the adapter and browser-reported backend.
-Keep these settings constant across reference, candidate, and calibration runs.
-Record the commit, build and WASM hashes, and solver settings for each build.
-A changed host, display mode or browser requires a fresh calibration and series.
+The [Windows RTX 5070 Ti comparison for XER-97](p1-m3-e08.md#coarse-pressure-completion-batching-on-24-october-2026)
+is historical benchmark evidence. No specific operating system, GPU vendor,
+browser brand, display resolution or OS scaling is required.
+
+Before calibration, record the fixed configuration in the run manifest:
+
+- Host model, OS build, GPU model and driver version. If the driver has no
+  separate version, identify it by the OS build.
+- Browser name, exact build, flags and profile settings. Record the backend
+  and evidence of the hardware adapter selected by the preview.
+  Browser-specific adapter diagnostics are optional.
+- Display model, native resolution and active mode (resolution and refresh
+  rate). Record OS scaling, device pixel ratio, browser zoom, and HDR and
+  variable-refresh settings.
+- Physical input device, capture setup and input schedule for each run type.
+
+Keep the hardware and configuration settings fixed for calibration and all
+reference and candidate runs. Follow the run-specific schedules and
+instrumentation switches below. Record the commit, build and WASM hashes,
+and solver settings for each build. If the configuration changes, recalibrate
+and repeat the full series. Do not combine runs from different configurations.
 
 Before each run, complete 10 untimed ticks of the seeded Water fixture using
 the same browser path. Pause and wait for idle. Reset to a fresh epoch with

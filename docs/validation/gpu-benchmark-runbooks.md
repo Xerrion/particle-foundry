@@ -14,13 +14,14 @@ requirements.
    paths and never overwrites a prior run.
 3. Use a machine with a real GPU adapter. The benchmark runners reject a fallback
    or unidentified adapter.
-4. Set `CHROME_BIN` to the test Chrome when Chrome is not at its default path.
+4. For the automated browser runners, set `CHROME_BIN` if Chrome is not at its
+   default path.
 
 ## GPU browser benchmark
 
 ```text
 mise run bench:gpu artifacts/validation/browser/<new-benchmark-run>
-mise run test:browser artifacts/validation/browser/<new-qualification-run> --require-gpu --sustained-gpu
+mise run test:browser artifacts/validation/browser/<new-sustained-run> --require-gpu --sustained-gpu
 ```
 
 Run these commands one after the other. Both use the isolated test server in
@@ -38,19 +39,54 @@ probe. Checkpoints stay outside timing.
 separately whether the three 60-tick runs and the 300-tick run reach real time.
 The dispatch trace counts encoded work. Its duration is excluded from
 `targetMet`. [`gpu-checkpoint.ts`](../../web/benchmarks/gpu-checkpoint.ts) owns
-the complete-field validation.
+the complete-field validation. Neither command replaces the scored production
+preview series or measures displayed FPS or physical input latency.
 
 ## GPU preview qualification page
 
+### Equipment readiness
+
+1. Prepare one host, hardware WebGPU adapter, stable headed browser with a
+   clean profile, and fixed-refresh display. Use the
+   [protocol's configuration requirements](p1-m3-e08-qualification.md#baseline-and-warm-up).
+   Check that the entire canvas and all controls fit at the required zoom.
+   Record the display's native and active modes, OS scaling, and browser
+   device pixel ratio. Keep the recorded configuration fixed across calibration,
+   candidate and reference runs. A configuration change requires fresh
+   calibration and a complete new series.
+2. Use an external camera with a verified timebase at 240 samples per second
+   or faster. Frame the canvas, optical tag, controls and input LED together.
+   Lock exposure and check that the tag is readable. Retain the original
+   frame timestamps.
+3. Use a physical USB HID device that can send the scheduled pointer clicks,
+   light the LED at the physical switch event, and log input times and IDs.
+   Check that the HID log counts every click on the page, including setup
+   and controls.
+4. Follow the [physical capture and calibration steps](p1-m3-e08-qualification.md#measure-the-physical-display).
+   Check that the camera resolves consecutive display scans. Use timestamped
+   LED pulses before and after the series and timestamped browser round trips
+   to align both clocks to the input timer. Retain the clock bounds and drift.
+
+If any required equipment is missing or calibration cannot meet the protocol,
+report the scored series as blocked. Keep smoke checks and uncalibrated runs
+separate and label them as diagnostics. Screenshots, screen recordings,
+browser timestamps and draw records cannot replace calibrated physical capture.
+
+### Preview and browser logs
+
 The [qualification protocol](p1-m3-e08-qualification.md#instrumentation-switches)
-defines the URL switches and the log records.
+defines the URL switches and the log records. Follow its
+[run order](p1-m3-e08-qualification.md#run-order-and-acceptance-windows) on the
+recorded configuration.
 
 1. Run `mise run preview`. It builds the production application and the WASM
    runtime and serves `web/dist/` on port 4173.
-2. Open `http://localhost:4173/gpu.html?qualify=1&tag=1&log=1` in the headed
-   test Chrome. Reload before each series so the first HID click gets
-   `inputId` 1. Wait for the scene to load before that click. Use the HID
-   device for all page clicks, including setup and controls.
+2. In the clean browser profile, open
+   `http://localhost:4173/gpu.html?qualify=1&tag=1&log=1` in the foreground.
+   Use the printed preview port if it differs. Record the hardware adapter
+   and backend used by the page. Reload before each series so the first HID
+   click gets `inputId` 1. Wait for the scene to load before that click.
+   Use the HID device for all page clicks, including setup and controls.
 3. For each run, warm up and wait for Pause to finish. Run
    `gpuQualification.clear()` before Reset and seeding. Enable detailed
    logging for seeding so the export includes the seed command. Use the
@@ -72,11 +108,17 @@ duration, including both arms of the overhead pairs. Require a nonnull pair
 from the run's seeded epoch with `resumeTick: 0` and `tick60: 60`. Use the off
 duration as the denominator for each absolute paired percentage change.
 
+Keep `browser-log.json` with the run manifest, raw optical and HID records,
+clock bounds, checkpoints and per-run gate results. Follow the protocol's
+[evidence requirements](p1-m3-e08-qualification.md#check-simulation-quality)
+and link the complete series from XER-98. Report results only for the
+configuration and build measured.
+
 ## macOS M5 headed Chrome smoke
 
-Run this functional check on an Apple M5-family Mac. It exercises the
-production preview with hardware WebGPU. It does not replace the frozen
-[Windows qualification](p1-m3-e08-qualification.md) or score performance.
+This optional functional check exercises the production preview with hardware
+WebGPU on an Apple M5-family Mac. It does not score performance or substitute
+for the [qualification series](p1-m3-e08-qualification.md) on any configuration.
 
 1. Run `mise run preview`. Use headed Google Chrome on the Mac. Before
    navigation, use the Chrome DevTools Protocol command
