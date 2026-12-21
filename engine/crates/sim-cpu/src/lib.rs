@@ -171,6 +171,23 @@ impl ReferenceSession {
         clock: &mut SubstepClock,
         config: CoupledStepConfig<'_>,
     ) -> Result<CoupledStepOutcome, CoupledStepError> {
+        self.advance_projected_interval(clock, config, 1)
+    }
+
+    /// Advances one interval with a single pressure projection.
+    ///
+    /// The interval may span up to `max_transport_subcycles` times the CFL
+    /// duration. Phase mass and momentum subcycle on the source velocity, and
+    /// gravity, viscosity and pressure act once over the full duration. The
+    /// reported `max_face_cfl` is the largest value of any subcycle. Atomicity
+    /// and rejection behaviour are those of [`Self::advance_coupled_substep`],
+    /// which is this method with a limit of one.
+    pub fn advance_projected_interval(
+        &mut self,
+        clock: &mut SubstepClock,
+        config: CoupledStepConfig<'_>,
+        max_transport_subcycles: u32,
+    ) -> Result<CoupledStepOutcome, CoupledStepError> {
         let fields = self
             .pressure_fields
             .as_ref()
@@ -179,7 +196,14 @@ impl ReferenceSession {
             .transport_inventory
             .as_ref()
             .ok_or(CoupledStepError::MissingTransportInventory)?;
-        match stage_coupled_step(self.grid, fields, inventory, clock, config)? {
+        match stage_coupled_step(
+            self.grid,
+            fields,
+            inventory,
+            clock,
+            config,
+            max_transport_subcycles,
+        )? {
             CoupledSelection::NoChange(outcome) => Ok(outcome),
             CoupledSelection::Staged(staged) => {
                 clock

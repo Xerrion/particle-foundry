@@ -174,6 +174,24 @@ pub fn momentum_candidate(
     velocity_m_s: &FaceValues,
     dt_s: f64,
 ) -> Result<MomentumCandidate, MomentumError> {
+    momentum_candidate_carried(source, transport, fields, velocity_m_s, velocity_m_s, dt_s)
+}
+
+/// Like [`momentum_candidate`], but carries `carried_m_s` on a mass ledger that
+/// `flux_velocity_m_s` produced.
+///
+/// A projected interval moves phase mass with one divergence-free velocity
+/// and subcycles the transport. Momentum then evolves between subcycles, so
+/// the carried velocity differs from the velocity behind the volume fluxes.
+/// Faces of the carried velocity must also be zero where the geometry is closed.
+pub fn momentum_candidate_carried(
+    source: &TransportInventory,
+    transport: &TransportCandidate,
+    fields: &PressureFields,
+    flux_velocity_m_s: &FaceValues,
+    carried_m_s: &FaceValues,
+    dt_s: f64,
+) -> Result<MomentumCandidate, MomentumError> {
     if !dt_s.is_finite() || dt_s <= 0.0 {
         return Err(MomentumError::InvalidTimeStep);
     }
@@ -201,7 +219,16 @@ pub fn momentum_candidate(
         });
     }
 
-    validate_face_inputs(grid, source, fields, velocity_m_s, &transport.fluxes, dt_s)?;
+    validate_face_inputs(
+        grid,
+        source,
+        fields,
+        flux_velocity_m_s,
+        &transport.fluxes,
+        dt_s,
+    )?;
+    validate_carried_velocity(grid, fields, carried_m_s)?;
+    let velocity_m_s = carried_m_s;
     validate_cell_ledger(source, &transport.inventory, &transport.fluxes)?;
 
     let primal_mass_flux = total_primal_mass_flux(grid, &transport.fluxes)?;
@@ -307,6 +334,40 @@ fn check_finite(field: &'static str, values: &[f64]) -> Result<(), MomentumError
     for (index, value) in values.iter().enumerate() {
         if !value.is_finite() {
             return Err(MomentumError::NonFiniteInput { field, index });
+        }
+    }
+    Ok(())
+}
+
+fn validate_carried_velocity(
+    grid: Grid,
+    fields: &PressureFields,
+    carried_m_s: &FaceValues,
+) -> Result<(), MomentumError> {
+    check_length("carried.u", carried_m_s.u.len(), grid.u_faces())?;
+    check_length("carried.v", carried_m_s.v.len(), grid.v_faces())?;
+    check_finite("carried.u", &carried_m_s.u)?;
+    check_finite("carried.v", &carried_m_s.v)?;
+    let width = grid.width() as usize;
+    let height = grid.height() as usize;
+    for (index, (&speed, &open)) in carried_m_s.u.iter().zip(&fields.aperture().u).enumerate() {
+        let outer = index % (width + 1) == 0 || index % (width + 1) == width;
+        if (outer || open == 0.0) && speed != 0.0 {
+            return Err(MomentumError::InvalidFace {
+                axis: "u",
+                index,
+                reason: "carried velocity crosses a closed face",
+            });
+        }
+    }
+    for (index, (&speed, &open)) in carried_m_s.v.iter().zip(&fields.aperture().v).enumerate() {
+        let outer = index / width == 0 || index / width == height;
+        if (outer || open == 0.0) && speed != 0.0 {
+            return Err(MomentumError::InvalidFace {
+                axis: "v",
+                index,
+                reason: "carried velocity crosses a closed face",
+            });
         }
     }
     Ok(())

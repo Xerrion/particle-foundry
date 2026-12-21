@@ -10,7 +10,7 @@ use particle_sim::{Grid, contracts::Boundary};
 
 use crate::{
     fluid::{FaceValues, PressureFieldError, PressureFields},
-    momentum::{MomentumError, momentum_candidate},
+    momentum::{MomentumError, momentum_candidate_carried},
     operator::{PressureOperatorError, divergence_per_s},
     solver::{
         PressureSolveError, SolveConfig, SolveDiagnostics, gravity_predictor_closed, project_closed,
@@ -213,6 +213,7 @@ pub(crate) fn stage_coupled_step(
     inventory: &TransportInventory,
     clock: &SubstepClock,
     config: CoupledStepConfig<'_>,
+    max_transport_subcycles: u32,
 ) -> Result<CoupledSelection, CoupledStepError> {
     if fields.grid() != grid || inventory.grid() != grid {
         return Err(CoupledStepError::GridMismatch);
@@ -232,7 +233,12 @@ pub(crate) fn stage_coupled_step(
     validate_owner_match(grid, fields, inventory)?;
     let max_nu_m2_s = validate_viscosity(inventory, config.cell_dynamic_viscosity_pa_s)?;
     let selected = clock
-        .select(grid, fields.velocity_m_s(), max_nu_m2_s)
+        .select_interval(
+            grid,
+            fields.velocity_m_s(),
+            max_nu_m2_s,
+            max_transport_subcycles,
+        )
         .map_err(CoupledStepError::Substep)?;
     let clock_candidate = match selected {
         SubstepSelection::Complete => {
@@ -260,23 +266,52 @@ pub(crate) fn stage_coupled_step(
         return Err(CoupledStepError::SourceDivergence { scaled_divergence });
     }
 
-    let transport = inventory
-        .candidate(fields, fields.velocity_m_s(), dt_s)
-        .map_err(CoupledStepError::Transport)?;
-    let momentum = momentum_candidate(inventory, &transport, fields, fields.velocity_m_s(), dt_s)
-        .map_err(CoupledStepError::Momentum)?;
-    let momentum_diagnostics = MomentumDiagnostics {
-        wall_impulse_kg_m_s: momentum.wall_impulse_kg_m_s,
-        kinetic_before_j: momentum.kinetic_before_j,
-        kinetic_after_j: momentum.kinetic_after_j,
-        numerical_change_j: momentum.numerical_change_j,
+    // The interval's phase mass moves with the divergence-free source velocity,
+    // so every subcycle closes its volume. Momentum evolves between subcycles
+    // and rides the same mass ledgers. One projection follows the last one.
+    let subcycles = clock_candidate.transport_subcycles();
+    let sub_dt_s = dt_s / f64::from(subcycles);
+    let mut carried = copy_faces(fields.velocity_m_s());
+    let mut moved: Option<TransportInventory> = None;
+    let mut max_face_cfl = 0.0_f64;
+    let mut momentum_diagnostics = MomentumDiagnostics {
+        wall_impulse_kg_m_s: [0.0; 2],
+        kinetic_before_j: 0.0,
+        kinetic_after_j: 0.0,
+        numerical_change_j: 0.0,
     };
-    let density_kg_m3 = derived_density(&transport.inventory)?;
+    for subcycle in 0..subcycles {
+        let source = moved.as_ref().unwrap_or(inventory);
+        let transport = source
+            .candidate(fields, fields.velocity_m_s(), sub_dt_s)
+            .map_err(CoupledStepError::Transport)?;
+        let momentum = momentum_candidate_carried(
+            source,
+            &transport,
+            fields,
+            fields.velocity_m_s(),
+            &carried,
+            sub_dt_s,
+        )
+        .map_err(CoupledStepError::Momentum)?;
+        max_face_cfl = max_face_cfl.max(transport.max_face_cfl);
+        if subcycle == 0 {
+            momentum_diagnostics.kinetic_before_j = momentum.kinetic_before_j;
+        }
+        momentum_diagnostics.kinetic_after_j = momentum.kinetic_after_j;
+        momentum_diagnostics.numerical_change_j += momentum.numerical_change_j;
+        momentum_diagnostics.wall_impulse_kg_m_s[0] += momentum.wall_impulse_kg_m_s[0];
+        momentum_diagnostics.wall_impulse_kg_m_s[1] += momentum.wall_impulse_kg_m_s[1];
+        carried = momentum.velocity_m_s;
+        moved = Some(transport.inventory);
+    }
+    let moved_inventory = moved.expect("a candidate has at least one subcycle");
+    let density_kg_m3 = derived_density(&moved_inventory)?;
     let advected_fields = make_fields(
         fields,
         density_kg_m3,
         fields.correction_pressure_pa().to_vec(),
-        momentum.velocity_m_s,
+        carried,
     )?;
     let (velocity_after_shear, shear_diagnostics) =
         if let Some(viscosity) = config.cell_dynamic_viscosity_pa_s {
@@ -349,10 +384,10 @@ pub(crate) fn stage_coupled_step(
     Ok(CoupledSelection::Staged(Box::new(StagedCoupledStep {
         clock_candidate,
         pressure_fields,
-        inventory: transport.inventory,
+        inventory: moved_inventory,
         outcome: CoupledStepOutcome::Advanced {
             dt_s,
-            max_face_cfl: transport.max_face_cfl,
+            max_face_cfl,
             momentum: momentum_diagnostics,
             shear: shear_diagnostics,
             pressure,

@@ -65,6 +65,7 @@ pub struct SubstepCandidate {
     dt_s: f64,
     max_cfl_dt_s: Option<f64>,
     max_diffusion_dt_s: Option<f64>,
+    transport_subcycles: u32,
     start_time_s: f64,
     start_substeps: u32,
     outer_duration_s: f64,
@@ -87,6 +88,12 @@ impl SubstepCandidate {
     /// `None` means viscosity is zero or imposes no finite limit.
     pub fn max_diffusion_dt_s(&self) -> Option<f64> {
         self.max_diffusion_dt_s
+    }
+
+    /// Number of equal transport subcycles that each stay within the CFL bound.
+    /// One pressure projection follows all of them. A plain substep returns one.
+    pub fn transport_subcycles(&self) -> u32 {
+        self.transport_subcycles
     }
 }
 
@@ -178,6 +185,25 @@ impl SubstepClock {
         velocity_m_s: &FaceValues,
         max_kinematic_viscosity_m2_s: f64,
     ) -> Result<SubstepSelection, SubstepError> {
+        self.select_interval(grid, velocity_m_s, max_kinematic_viscosity_m2_s, 1)
+    }
+
+    /// Selects one duration that one pressure projection covers.
+    ///
+    /// The duration may reach `max_transport_subcycles` times the CFL limit.
+    /// The candidate reports how many equal transport subcycles keep each one
+    /// within [`MAX_CELL_CFL`]. The diffusion limit still applies to the whole
+    /// duration. With a limit of one this is [`SubstepClock::select`].
+    pub fn select_interval(
+        &self,
+        grid: Grid,
+        velocity_m_s: &FaceValues,
+        max_kinematic_viscosity_m2_s: f64,
+        max_transport_subcycles: u32,
+    ) -> Result<SubstepSelection, SubstepError> {
+        if max_transport_subcycles == 0 {
+            return Err(SubstepError::InvalidScalar("max_transport_subcycles"));
+        }
         let remaining_s = self.remaining_time_s();
         if remaining_s == 0.0 {
             return Ok(SubstepSelection::Complete);
@@ -212,7 +238,7 @@ impl SubstepClock {
         let max_diffusion_dt_s = diffusion_limit(cell_width_m, max_kinematic_viscosity_m2_s)?;
         let mut dt_s = remaining_s;
         if let Some(limit) = max_cfl_dt_s {
-            dt_s = dt_s.min(limit);
+            dt_s = dt_s.min(limit * f64::from(max_transport_subcycles));
         }
         if let Some(limit) = max_diffusion_dt_s {
             dt_s = dt_s.min(limit);
@@ -221,11 +247,17 @@ impl SubstepClock {
             return Err(SubstepError::UnrepresentableStep);
         }
 
+        let transport_subcycles = match max_cfl_dt_s {
+            Some(limit) => ((dt_s / limit).ceil().max(1.0) as u32).min(max_transport_subcycles),
+            None => 1,
+        };
+
         Ok(SubstepSelection::Candidate(SubstepCandidate {
             clock_id: self.clock_id,
             dt_s,
             max_cfl_dt_s,
             max_diffusion_dt_s,
+            transport_subcycles,
             start_time_s: self.accepted_time_s,
             start_substeps: self.accepted_substeps,
             outer_duration_s: self.outer_duration_s,
