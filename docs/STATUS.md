@@ -13,6 +13,9 @@ P betyder fase, M betyder milepæl, og E betyder engineering-item.
   Få GPU-demoen til at simulere i realtid i browseren.
   I [diagnosen på M5 Pro](validation/e08/2026-12-20-m5-pro-qualification-preflight.md)
   tog ét forsøg 22,6121 sekunder for 60 ticks. De to andre nåede ikke 60 ticks inden tidsgrænsen.
+  [Målingen af realtidsmuligheder](validation/e08/2026-12-21-m5-pro-real-time-feasibility.md)
+  viser, at hvert af de cirka 15 delskridt pr. tick bruger omkring ti gange sit tidsbudget.
+  Justeringer af de nuværende delskridt kan ikke lukke forskellen.
 - M3 er den begrænsede GPU-scene i browseren. Manifesterne markerer E07 og E08 som valideret.
   Det dækker ikke målekravene til realtid, vist billedrate og respons i XER-98.
 - [XER-96](https://linear.app/xerrion/issue/XER-96) er Done. Den oprindelige måleprotokol blev lagt på
@@ -36,11 +39,14 @@ angiver E09 som næste ufærdige engineering-item. E04 om elektriske kredsløb e
 
 ## Næste skridt
 
-1. Arbejd først med XER-64. Kør [browserens måleserie](validation/gpu-benchmark-runbooks.md#stage-1-browser-simulation)
+1. Arbejd først med XER-64. Lav en prototype i Rust f64-referencen med stabil og bevarende
+   transport, så simuleringen kan klare sig med cirka én trykprojektion pr. tick.
+   Kontroller masse, volumen, hydrostatisk hvile, frit fald og et dæmningsbrud.
+2. Kør derefter [browserens måleserie](validation/gpu-benchmark-runbooks.md#stage-1-browser-simulation)
    med GPU-demoens normale simulering og tegning. Hver af de tre korte kørsler skal nå 60 ticks på
    højst ét sekund. Hver af de tre aktive kørsler skal nå mindst 300 ticks og fem sekunders godkendt
    simuleringstid på fem sekunder. Bevar kravene til den fysiske simulering.
-2. Klargør først [måleudstyret](validation/gpu-benchmark-runbooks.md#equipment-readiness), når browseren
+3. Klargør først [måleudstyret](validation/gpu-benchmark-runbooks.md#equipment-readiness), når browseren
    opfylder kravene. Slutkvalificeringen måler vist billedrate og fysisk inputrespons med et kalibreret
    kamera og en synkroniseret fysisk USB HID-enhed.
 
