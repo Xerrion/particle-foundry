@@ -1,30 +1,57 @@
 # Qualify the experimental GPU scene
 
-[XER-96](https://linear.app/xerrion/issue/XER-96) defines this protocol for
-[XER-98](https://linear.app/xerrion/issue/XER-98). It covers the Water-brush
-workload in the experimental `/gpu.html` scene at 480 × 270 and 1×.
-The [shared gameplay target](../plans/fluid-gpu-redesign/plan.md#final-gameplay-target-clarified-on-13-october-2026)
+This protocol covers the Water-brush workload in the experimental `/gpu.html`
+scene at 480 × 270 and 1×. Run the stages in order:
+
+1. **Stage 1: browser simulation ([XER-64](https://linear.app/xerrion/issue/XER-64)).**
+   Pass the short and active throughput runs and the browser-side quality checks.
+   No optical tag, external camera, clock alignment or physical HID is required.
+2. **Stage 2: final qualification ([XER-98](https://linear.app/xerrion/issue/XER-98)).**
+   Prepare the [physical capture and clock alignment](#measure-the-physical-display)
+   only after Stage 1 passes. Measure simulation, displayed frames and physical
+   input response together in the active runs.
+
+Keep the stage results separate. Browser logs do not establish displayed FPS,
+display stalls or physical input latency. If Stage 1 fails, report its result
+and stop before Stage 2. If the required equipment or calibration is
+unavailable, report Stage 2 as blocked.
+
+[XER-96](https://linear.app/xerrion/issue/XER-96) defined the original measurement
+protocol. The [shared gameplay target](../plans/fluid-gpu-redesign/plan.md#final-gameplay-target-clarified-on-13-october-2026)
 defines full-sandbox acceptance. The [E08 evidence](p1-m3-e08.md) records
-executed runs. This protocol applies to the Windows qualification series.
-The [macOS M5 smoke check](gpu-benchmark-runbooks.md#macos-m5-headed-chrome-smoke)
-does not count toward qualification.
+executed runs. Each stage result applies only to the recorded build and
+host, GPU, browser and display configuration.
 
 ## Baseline and warm-up
 
-Use the Windows 11 build 26200 workstation with the discrete RTX 5070 Ti
-(PCI `10de:2c05`) from the [XER-97 comparison](p1-m3-e08.md#coarse-pressure-completion-batching-on-24-october-2026).
-Use headed Google Chrome Stable with a clean profile and the production build.
-Require a foreground tab and a hardware WebGPU adapter on the RTX.
-Use one 1920 × 1080 display at fixed 120 Hz, with variable refresh and HDR off.
-Set OS scaling and browser zoom to 100%. Keep the entire canvas and controls
-visible throughout each run.
+Use a headed browser on a stable release with a clean profile. Open the
+production build of `/gpu.html` in the foreground. Verify that the preview
+selects a hardware WebGPU adapter, not a software fallback. Set browser zoom to
+100%. Keep the entire canvas and controls visible throughout each run. Stage 1
+has no fixed refresh rate, HDR or variable-refresh requirement.
 
-Before calibration, lock the exact Windows revision, GPU driver, Chrome build,
-display model and mode, browser flags, input device, capture setup, and input
-schedule in the run manifest. Record the adapter and browser-reported backend.
-Keep these settings constant across reference, candidate, and calibration runs.
+The [Windows RTX 5070 Ti comparison for XER-97](p1-m3-e08.md#coarse-pressure-completion-batching-on-24-october-2026)
+is historical benchmark evidence. No specific operating system, GPU vendor,
+browser brand, display resolution or OS scaling is required.
+
+Before each series, record the configuration in the run manifest:
+
+- Host model, OS build, GPU model and driver version. If the driver has no
+  separate version, identify it by the OS build.
+- Browser name, exact build, flags and profile settings. Record the backend
+  and evidence of the hardware adapter selected by the preview.
+  Browser-specific adapter diagnostics are optional.
+- Display model, native resolution and active mode (resolution and refresh
+  rate). Record OS scaling, device pixel ratio, browser zoom, and HDR and
+  variable-refresh settings.
+- Input method and schedule for each run type. For Stage 2, also record the
+  physical input device and capture setup.
+
 Record the commit, build and WASM hashes, and solver settings for each build.
-A changed host, display mode or browser requires a fresh calibration and series.
+Keep the hardware and configuration fixed within each stage, including its
+candidate and reference comparisons. If a configuration changes, repeat the
+affected series. For Stage 2, recalibrate before repeating. Do not combine
+measurements from different configurations.
 
 Before each run, complete 10 untimed ticks of the seeded Water fixture using
 the same browser path. Pause and wait for idle. Reset to a fresh epoch with
@@ -35,35 +62,61 @@ mapped through the actual canvas bounds for all pointer inputs.
 
 ## Run order and acceptance windows
 
-1. **Short throughput, three runs.** Resume from the prepared seed and record
-   the monotonic wall interval from the Resume handler to publication of
-   completed tick 60. Use the normal preview scheduler and rendering path.
-   Use the [throughput endpoints](#instrumentation-switches) with optical tags
-   and detailed logging off. Keep profiling, trace capture and checkpoint
-   readback outside the timed interval.
-   Each run must accept at least one model second per wall second.
-2. **Active interaction, three runs.** Start from the same prepared seed and
-   measure one continuous five-wall-second interval from the Resume handler.
-   Require at least 300 completed ticks and five accepted model seconds within
-   that interval. Keep rendering and simulation active throughout. Dispatch
-   ten radius-4 Water clicks at 0.5, 0.9, 1.3, 1.7, 2.1, 2.5, 2.9, 3.3, 3.7 and
-   4.1 wall seconds after Resume. Allow at most 10 ms of input-generator jitter.
-   Use cells `(80 + 32i, 80)` for integer `i` from 0 to 9. Record the
-   completed tick at which each paint command commits. Gate actual display
-   cadence and brush response on these same runs.
-3. **Controls, three runs.** Start from the same seed. Send Pause, Resume, then
-   Reset at 1-second intervals after the initial Resume. Record a visible
-   paused state and a stopped clock, followed by resumed progress. Reset must
-   publish a fresh epoch and its seed. A callback captured before the epoch
-   change must leave the new epoch untouched. Run these checks outside the
-   active interval so deliberate pauses cannot mask throughput or stalls.
+Use the normal production preview scheduler and rendering path for every timed
+run in both stages. Do not drive the solver directly or substitute the isolated
+benchmark. Keep checkpoint readback, profiling and trace capture outside the
+timed intervals.
 
-Use the elapsed wall window and the accepted state stamps from the live scene.
-Log `epoch`, `stateRevision`, completed tick and `acceptedTimeS` at publication.
-For threshold crossings, use the actual publication time and account for clock
-uncertainty. Any terminal step or draw failure, lost paint command or hidden
-tab fails the applicable run. A capture fault invalidates a run. Keep its
-artifacts and reason before repeating it.
+### Stage 1: browser simulation
+
+Use the same [prepared seed](#baseline-and-warm-up) for every run. Trusted
+browser pointer automation may operate the canvas and controls through the
+normal UI. Do not inject commands or dispatch synthetic DOM events. Keep the
+optical tag off throughout Stage 1.
+
+1. **Short throughput, three runs.** Resume at tick 0. Measure from the Resume
+   handler to publication of completed tick 60 in the same epoch. Each run
+   must finish in at most 1 wall second at the fixed 60-tick model clock. Turn
+   detailed logging off before Resume. Use only the
+   [throughput endpoints](#instrumentation-switches) for the timed measurement.
+2. **Active interaction, three runs.** Follow the
+   [active workload](#active-workload-for-both-stages). Turn detailed logging
+   on before Resume to capture accepted time and committed commands. For each
+   paint click, subtract the Resume handler's `monoMs` from the input row's
+   `domTimeStamp`. Require each offset to differ from its scheduled offset by
+   at most 10 ms. This measures timing on the browser clock only.
+3. **Quality and controls.** Apply the
+   [simulation quality checks](#check-simulation-quality) to the short and
+   active evidence. Run the [controls workload](#controls-workload) separately
+   from the throughput intervals. Check the browser state transitions without
+   scoring physical response time.
+
+### Active workload for both stages
+
+1. From the prepared seed, take the Resume handler as the start of one
+   continuous five-wall-second window.
+2. Send ten radius-4 Water clicks at 0.5, 0.9, 1.3, 1.7, 2.1, 2.5, 2.9, 3.3,
+   3.7 and 4.1 wall seconds after Resume. Use cells `(80 + 32i, 80)` for
+   integer `i` from 0 to 9. Keep simulation and rendering active throughout.
+3. Score the last successful `advance` publication in the run's epoch at or
+   before the five-second deadline. It must record at least 300 completed ticks
+   and at least five accepted model seconds. Require all ten scheduled commands
+   to commit within the window. Record each command and its `commitTick`.
+
+Use the elapsed wall window and the live scene's `epoch`, `stateRevision`,
+completed `tick` and `acceptedTimeS` at publication. Use actual publication
+times for threshold crossings. Account for clock uncertainty. Any terminal
+step or draw failure, lost paint command or hidden tab fails the applicable
+run. A capture fault invalidates a run. Keep its artifacts and reason before
+repeating it.
+
+### Controls workload
+
+Run three times outside the active window. From the prepared seed, send Pause,
+Resume and Reset at 1, 2 and 3 wall seconds after the initial Resume. Check
+that Pause reaches a visible paused state and stops the clock. Check that
+Resume advances the clock. Reset must publish a fresh epoch and its seed.
+A callback captured before the epoch change must leave the new epoch untouched.
 
 The [current preview](../../web/src/gpu-main.ts) accepts Water brush input from
 real pointer events while the simulation advances. A bounded queue holds at most
@@ -76,16 +129,21 @@ fixture.
 
 ## Measure the physical display
 
+Start Stage 2 only after the candidate build and solver settings pass Stage 1.
+Use one display at a fixed 120 Hz. Disable HDR and variable refresh. Record
+the optical configuration. The Stage 1 result does not transfer to a different
+display mode.
+
 Use an external camera with a verified timebase at 240 samples per second or
-faster. Capture the canvas and an LED synchronized to the physical input switch.
-Use a constant exposure and retain original frame timestamps. Drive the clicks
-through a physical USB HID device. Record the input time and use the same event
-ID in the browser log. Match paint and control clicks by `inputId`, using the
-[page pointerdown ordinal](#instrumentation-switches). Flash the LED with
-timestamped timer pulses before and after the series. Map the camera samples
-to the input timer with those pulses. Use timestamped round trips to map the
-browser monotonic clock to the same timer. Record both clock bounds and their
-drift.
+faster. Capture the canvas, controls and an LED synchronized to the physical
+input switch. Use a constant exposure and retain original frame timestamps.
+Drive every page click, including setup and controls, through the physical USB
+HID device. Record the input time and match paint and control clicks by
+`inputId`, using the [page pointerdown ordinal](#instrumentation-switches).
+Flash the LED with timestamped timer pulses before and after the series. Map the
+camera samples to the input timer with those pulses. Use timestamped round trips
+to map the browser monotonic clock to the same timer. Record both clock bounds
+and their drift.
 
 Put a sequence tag in the same canvas draw as each rendered scene frame.
 The tag must identify the committed epoch and revision through the draw log.
@@ -103,11 +161,26 @@ the difference between the estimate and its farther bound. A rate uses the
 minimum and maximum counts consistent with the boundary samples. Divide these
 by the longest and shortest possible observation windows, respectively.
 Keep the full five-second window. Apply the 50 ms stall cap to the initial
-and final gaps as well as the gaps between displayed frames. Run three paired
-short controls with both the tag and detailed logging on for one run and both
-off for the other. Use the same `throughput` endpoints in both runs. If the
-median absolute paired change in wall duration exceeds 2%, revise the capture
-setup and repeat calibration before scoring.
+and final gaps as well as the gaps between displayed frames.
+
+1. **Paired overhead.** Run three short pairs, with the optical tag and detailed
+   logging on in one arm and both off in the other. Use the same `throughput`
+   endpoints in both arms. Divide the absolute wall-duration difference by the
+   off duration for each pair. The median change must be at most 2%. If it
+   exceeds 2%, revise the capture setup and repeat calibration before scoring.
+   Require each of the three off runs to meet the short throughput limit on
+   the optical configuration.
+2. **Active qualification.** Run the [active workload](#active-workload-for-both-stages)
+   three times with the optical tag and detailed logging on. Check the scheduled
+   offsets against physical HID event times aligned to the Resume handler.
+   Allow at most 10 ms of input-generator jitter. Score throughput, displayed
+   FPS, frame intervals, command acceptance and visible Water response in the
+   same runs.
+3. **Controls.** Run the [controls workload](#controls-workload) with the optical
+   tag and detailed logging on. Score command acceptance and the visible effects
+   of Pause, Resume and Reset against the limits below.
+4. **Quality.** Apply the [simulation quality checks](#check-simulation-quality)
+   to the short off runs and active runs.
 
 For the brush, use the first Water-colored change in the target brush footprint.
 Compare those pixels to the immediately preceding scene frame and match the
@@ -234,13 +307,13 @@ of 16. Freeze the candidate settings before measurement. Retain the `1e-5`
 cell-volume closure gate, the 0.5 transport CFL limit, the donor budgets and the
 transaction checks in the [E08 acceptance contract](../plans/fluid-gpu-redesign/plan.md#candidate-error-budgets-on-7-october-2026).
 
-Replay the `committed` input rows from the measured epoch, including the seed
-at tick 0. Use the recorded `command`, not the scheduled HID coordinates.
-Apply each command on both builds at its `commitTick` in original row order.
-Use the direct point or stroke operation between ticks. A stroke starts at
-`from` and ends at `(x, y)`. Check the committed command against the planned
-fixture before scoring. A replay of a mismapped command does not fix a run.
-Compare fields at tick 60 in short replays and tick 300 in active replays.
+Log the seed at tick 0 before every timed interval. Replay the `committed` input
+rows from the measured epoch on both builds. Use the recorded `command`, not the
+scheduled pointer coordinates. Apply each command at its `commitTick` in original
+row order. Use the direct point or stroke operation between ticks. A stroke
+starts at `from` and ends at `(x, y)`. Check the committed command against the
+planned fixture before scoring. A replay of a mismapped command does not fix a
+run. Compare fields at tick 60 in short replays and tick 300 in active replays.
 Also compare the fields at each active run's final captured tick if it differs
 from 300.
 
@@ -266,7 +339,8 @@ for checkpoint, visibility and stability checks. Keep their extra reads and the
 [benchmark pacing diagnostics](../../web/benchmarks/gpu-pacing.ts) outside the
 scored timing runs.
 
-Keep the run manifests, raw camera frames and input log, time bounds, accepted
-stamps, numerical checkpoints and per-run gate results together under
-`artifacts/validation/`. Link the evidence from XER-98. Report local, merged
-and deployed runs with their own build identities and results.
+Keep the run manifests, browser logs, accepted stamps, numerical checkpoints
+and per-run results under `artifacts/validation/`. For Stage 2, include the raw
+camera frames, HID input log and clock bounds. Link the Stage 1 evidence from
+XER-64 and the Stage 2 evidence from XER-98. Report local, merged and deployed
+runs with their own build identities and results.
