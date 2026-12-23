@@ -19,7 +19,7 @@ P betyder fase, M betyder milepæl, og E betyder engineering-item.
   En [prototype i Rust f64-referencen](validation/e08/2026-12-21-f64-projected-interval.md)
   kører nu med én trykprojektion pr. tick. Den bevarer massen, og hvilende vand bliver i hvile.
   Vand i frit fald falder kortere end den analytiske værdi. GPU-motoren bruger ikke metoden endnu.
-  Prototypen er committet lokalt på `feat/xer-64-large-step-reference` og er ikke pushet.
+  Prototypen ligger på branchen `feat/xer-64-large-step-reference` og er ikke på `main`.
 - M3 er den begrænsede GPU-scene i browseren. Manifesterne markerer E07 og E08 som valideret.
   Det dækker ikke målekravene til realtid, vist billedrate og respons i XER-98.
 - [XER-96](https://linear.app/xerrion/issue/XER-96) er Done. Den oprindelige måleprotokol blev lagt på

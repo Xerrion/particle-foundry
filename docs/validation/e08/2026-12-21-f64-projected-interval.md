@@ -8,7 +8,7 @@ remains open, and the GPU engine does not use this scheme yet.
 ## Scheme
 
 The [feasibility record](2026-12-21-m5-pro-real-time-feasibility.md) found that
-real time needs about one projection per displayed tick. The candidate is local
+real time needs about one projection per displayed tick. The candidate is
 commit `d0b4019fa828557ebfc644cd0fc90ada7bca354a` on `feat/xer-64-large-step-reference`,
 based on merged `main` at `3000f7b98bff8edf2e29d67cb49331444d040304`.
 
