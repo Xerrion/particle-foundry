@@ -43,6 +43,7 @@ Water-brush ticks. Those are functional and numerical fixture results. The
 fixture does not run the scored active brush or physical display measurements.
 
 Local evidence is in `artifacts/validation/browser/xer-98-m5-pro-diagnostic/`
-and `artifacts/validation/browser/xer-98-m5-pro-sustained/`. The first directory
+and `artifacts/validation/browser/xer-98-m5-pro-sustained/` in the main
+checkout. The first directory
 contains the headed browser exports and build hashes. The second contains the
 sustained fixture result and its logs.

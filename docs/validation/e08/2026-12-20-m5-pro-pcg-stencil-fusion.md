@@ -39,7 +39,8 @@ Throughput trial durations overlapped: 387.1 to 474.3 ms for the control and
 establish a gain. All recorded control and candidate trials matched the complete
 before and after field hashes, accepted time (0.05 s), candidate counts, and
 readback bytes. The fusion patch and both WASM builds are preserved under
-`artifacts/xer-64/` in the performance worktree. No runtime change was retained.
+`artifacts/worktrees/realtime/artifacts/xer-64/` in the main checkout. No
+runtime change was retained.
 
 The control pressure journal retained all events. The first candidate hit
 512 pressure iterations and was rejected. It used 32 of 42 PCG batches and
@@ -50,4 +51,5 @@ Measure rejected and accepted pressure costs separately before changing the
 retry policy or preconditioner.
 
 Raw control and fusion exports, build manifests, checkpoints and profiles are
-under `artifacts/validation/gpu-activity/m5-pcg-*` in the performance worktree.
+under `artifacts/worktrees/realtime/artifacts/validation/gpu-activity/m5-pcg-*` in the
+main checkout.

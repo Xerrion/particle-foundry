@@ -49,5 +49,7 @@ attempt. The result does not isolate a cause or rule out other stepping schemes.
 WASM build, Rust formatting, scoped Clippy, and the native grouped-transaction
 and pressure-rejection regressions passed. The experiment is not a runtime
 change for delivery. Its patch, candidate report, captures, and `comparison.json`
-are in `artifacts/validation/browser/xer98-m5-grouped-active/` in the grouped
-experiment worktree.
+are in
+`artifacts/worktrees/grouped/artifacts/validation/browser/xer98-m5-grouped-active/`
+in the main checkout. Its `rebuilt-wasm/` directory holds a rebuild of the
+candidate WASM with the SHA-256 given above.

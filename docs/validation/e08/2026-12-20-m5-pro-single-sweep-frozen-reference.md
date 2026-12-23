@@ -64,7 +64,7 @@ The additional retry and the local velocity difference merit checking in a
 longer active workload before promotion. No runtime change was pushed.
 
 The reference artifacts are in
-`artifacts/validation/gpu-activity/m5-reference-a08ee18-brush-60/` in the frozen
-reference worktree. Candidate artifacts and `frozen-reference-comparison.json`
-are in `artifacts/validation/gpu-activity/m5-single-sweep-f5f1174-brush-60/`
-in the performance worktree.
+`artifacts/worktrees/frozen-reference/artifacts/validation/gpu-activity/m5-reference-a08ee18-brush-60/`
+in the main checkout. Candidate artifacts and `frozen-reference-comparison.json`
+are in
+`artifacts/worktrees/realtime/artifacts/validation/gpu-activity/m5-single-sweep-f5f1174-brush-60/`.

@@ -1,6 +1,6 @@
 # Hvor er vi nu?
 
-**Status kontrolleret 20. december 2026.** Vi er i fase P1: flyt det eksisterende spil til Rust/GPU.
+**Status kontrolleret 23. december 2026.** Vi er i fase P1: flyt det eksisterende spil til Rust/GPU.
 Standardspillet kører stadig på TypeScript-motoren. Den fulde måleserie for GPU-demoen på `/gpu.html`
 er endnu ikke dokumenteret.
 
@@ -16,6 +16,10 @@ P betyder fase, M betyder milepæl, og E betyder engineering-item.
   [Målingen af realtidsmuligheder](validation/e08/2026-12-21-m5-pro-real-time-feasibility.md)
   viser, at hvert af de cirka 15 delskridt pr. tick bruger omkring ti gange sit tidsbudget.
   Justeringer af de nuværende delskridt kan ikke lukke forskellen.
+  En [prototype i Rust f64-referencen](validation/e08/2026-12-21-f64-projected-interval.md)
+  kører nu med én trykprojektion pr. tick. Den bevarer massen, og hvilende vand bliver i hvile.
+  Vand i frit fald falder kortere end den analytiske værdi. GPU-motoren bruger ikke metoden endnu.
+  Prototypen er committet lokalt på `feat/xer-64-large-step-reference` og er ikke pushet.
 - M3 er den begrænsede GPU-scene i browseren. Manifesterne markerer E07 og E08 som valideret.
   Det dækker ikke målekravene til realtid, vist billedrate og respons i XER-98.
 - [XER-96](https://linear.app/xerrion/issue/XER-96) er Done. Den oprindelige måleprotokol blev lagt på
@@ -39,9 +43,9 @@ angiver E09 som næste ufærdige engineering-item. E04 om elektriske kredsløb e
 
 ## Næste skridt
 
-1. Arbejd først med XER-64. Lav en prototype i Rust f64-referencen med stabil og bevarende
-   transport, så simuleringen kan klare sig med cirka én trykprojektion pr. tick.
-   Kontroller masse, volumen, hydrostatisk hvile, frit fald og et dæmningsbrud.
+1. Arbejd først med XER-64. Tilføj en andenordens transporthastighed i f64-referencen,
+   og mål derefter fejlen i frit fald og dæmningsbrud igen. Overfør derefter metoden til
+   GPU-scenen, og mål den faktiske tid pr. tick på M5 Pro.
 2. Kør derefter [browserens måleserie](validation/gpu-benchmark-runbooks.md#stage-1-browser-simulation)
    med GPU-demoens normale simulering og tegning. Hver af de tre korte kørsler skal nå 60 ticks på
    højst ét sekund. Hver af de tre aktive kørsler skal nå mindst 300 ticks og fem sekunders godkendt

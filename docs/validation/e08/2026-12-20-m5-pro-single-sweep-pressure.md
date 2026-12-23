@@ -20,8 +20,8 @@ SHA-256 was
 `13681f9a1162b221a29695c3433ffd44c705f64edf88d51c26471b264c5e4065`.
 The candidate WASM SHA-256 was
 `53722834294a4b5379171c75bfc7c6fe094ca551c41ac6018758295d513f9c92`.
-The frozen WASM and experimental patch are in `artifacts/xer-64/` in the
-performance worktree.
+The frozen WASM and experimental patch are in
+`artifacts/worktrees/realtime/artifacts/xer-64/` in the main checkout.
 
 The [activity runner](../gpu-benchmark-runbooks.md#transport-activity-measurements)
 used `--mode baseline --fixture brush --ticks 16 --warmup-ticks 3 --repeats 1`.
@@ -70,5 +70,6 @@ compare longer moving-water runs and equal-time fields against the frozen
 
 Raw paired runs, the candidate profile, and rest captures are under
 `artifacts/validation/gpu-activity/m5-single-sweep-*`. The control profile is
-`artifacts/validation/gpu-activity/m5-pressure-brush-16`. The runtime candidate
+`artifacts/validation/gpu-activity/m5-pressure-brush-16`. Both paths are relative
+to `artifacts/worktrees/realtime/` in the main checkout. The runtime candidate
 is not part of the documentation PR and was not pushed.

@@ -125,5 +125,19 @@ and a dam break. Replace the single-trajectory comparison with tolerances that
 use a reference ensemble and declared physical outcomes. The protocol change
 needs its own decision and must keep the current final thresholds until then.
 
-The raw profiles, replays, comparisons, patches and frozen WASM are in each
-experiment worktree under `artifacts/validation/` and `artifacts/xer-64/`.
+The raw profiles, replays, comparisons, patches and frozen WASM are in the main
+checkout under `artifacts/worktrees/<name>/artifacts/`, in `validation/` and
+`xer-64/`.
+
+| Experiment                  | `<name>`        |
+| --------------------------- | --------------- |
+| Closure residual probe      | `transport`     |
+| Segment transport closure   | `segments`      |
+| Eight closure rounds        | `eight`         |
+| One-ulp relaxation control  | `ulp`           |
+| Fused coarse pressure tail  | `pressure-tail` |
+| Stationary multigrid solver | `direct`        |
+
+The three rotated throughput rounds, including the fused tail runs, are under
+`segments`. The one-ulp WASM is a rebuild in `ulp/artifacts/xer-64/rebuilt-wasm/`
+with the SHA-256 in the setup table.

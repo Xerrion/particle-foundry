@@ -56,6 +56,6 @@ behavior, or parity with a live candidate checkpoint at tick 18.
 
 The live log, normalized trace, harness, 26 PFCP captures per build, replay
 reports, and `comparison.json` are under
-`artifacts/validation/browser/xer98-m5-active-replay-300/` in the performance
-worktree. Keep the two-sweep production policy. Retain the single-sweep code
+`artifacts/worktrees/realtime/artifacts/validation/browser/xer98-m5-active-replay-300/`
+in the main checkout. Keep the two-sweep production policy. Retain the single-sweep code
 only as an experiment. No runtime change was pushed.

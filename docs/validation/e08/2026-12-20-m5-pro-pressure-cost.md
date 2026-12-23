@@ -73,4 +73,5 @@ most of the measured work in place.
 
 The raw profiles, uninstrumented comparison runs, and checkpoints are under
 `artifacts/validation/gpu-activity/m5-pressure-*`. The candidate patch and
-frozen WASM are under `artifacts/xer-64/` in the performance worktree.
+frozen WASM are under `artifacts/xer-64/`. Both paths are relative to
+`artifacts/worktrees/realtime/` in the main checkout.
