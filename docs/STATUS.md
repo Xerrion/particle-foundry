@@ -1,5 +1,10 @@
 # Hvor er vi nu?
 
+> **Retningen er ændret 26. december 2026.** Udviklingen fortsætter som et Godot-spil til desktop i
+> [particle-foundry-godot](https://github.com/Xerrion/particle-foundry-godot) og i Linear-projektet
+> [Particle Foundry: Godot](https://linear.app/xerrion/project/particle-foundry-godot-2997687224d6). Det gamle Linear-projekt er annulleret.
+> Resten af denne side beskriver GPU-sporet, som det stod 23. december 2026.
+
 **Status kontrolleret 23. december 2026.** Vi er i fase P1: flyt det eksisterende spil til Rust/GPU.
 Standardspillet kører stadig på TypeScript-motoren. Den fulde måleserie for GPU-demoen på `/gpu.html`
 er endnu ikke dokumenteret.
@@ -62,4 +67,4 @@ Den begrænsede demo kan ikke afslutte hele migrationen.
 
 Leverancer står i [Git-historikken](https://github.com/Xerrion/particle-foundry/pulls?q=is%3Apr+is%3Amerged).
 [GPU-evidensen](validation/p1-m3-e08.md) ejer målingerne.
-Start fra [håndbogen](README.md). [Linear-projektet](https://linear.app/xerrion/project/particle-foundry-move-the-existing-sandbox-to-rustgpu-b424bc2ac381) følger opgaverne.
+Start fra [håndbogen](README.md). Det annullerede [Linear-projekt](https://linear.app/xerrion/project/particle-foundry-move-the-existing-sandbox-to-rustgpu-b424bc2ac381) viser opgavehistorikken.

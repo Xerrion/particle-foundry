@@ -55,8 +55,10 @@ Leave a short handoff: branch, commit, dirty state, completed checks and next bo
   Never use em dashes, en dashes or repeated hyphens as punctuation.
 - Name checkpoints with repository identifiers: `P` is a phase, `M` is a milestone and `E` is an engineering item.
   They are not a Linear or Jira convention.
-- Track migration work in the
-  [Linear project](https://linear.app/xerrion/project/particle-foundry-move-the-existing-sandbox-to-rustgpu-b424bc2ac381).
+- New development happens in [particle-foundry-godot](https://github.com/Xerrion/particle-foundry-godot) and its
+  [Linear project](https://linear.app/xerrion/project/particle-foundry-godot-2997687224d6). This repository holds the web game, which stays online
+  until the Godot version matches it. Work here only when the user asks.
+  The [web migration project](https://linear.app/xerrion/project/particle-foundry-move-the-existing-sandbox-to-rustgpu-b424bc2ac381) is canceled and kept as history.
   Use the Linear MCP when it is mounted. If Linear is unreachable, tell the user. Never skip the update silently.
 - Keep the Linear issue current. Read it before you start. Check its status and dependencies before you change it.
   Preserve assignee, labels, priority and the one-week cycle planning.
