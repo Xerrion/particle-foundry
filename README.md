@@ -4,6 +4,8 @@ En browserbaseret falling-sand-sandkasse med fysik, varmeledning, faseskift,
 væsketransport, idealgastryk og begrænset forbrænding. Standardverdenen er et
 gitter på 480 × 270 celler med zoom og panorering.
 
+> Ny udvikling sker i [Godot-udgaven](https://github.com/Xerrion/particle-foundry-godot). Denne browserudgave bliver liggende, indtil Godot-udgaven kan det samme.
+
 **Fortsæt projektarbejde fra [håndbogen](docs/README.md).** Den samler aktuel
 status, opgavevalg, tekniske referencer og testkrav.
 
